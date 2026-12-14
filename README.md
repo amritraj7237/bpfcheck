@@ -117,7 +117,11 @@ The 5.15 and 6.1 profiles omit the modeled v4 instruction additions, including l
 
 ## GitHub Actions
 
-The composite action accepts a compiled BPF ELF object and outputs a SARIF file. The repository workflow publishes it as an artifact and checks that its fixture points to a C source line. GitHub Code Scanning ingestion also requires an eligible repository with Code Security enabled. When the feature is available, set the repository variable `BPFCHECK_UPLOAD_SARIF` to `true` to enable the included upload step.
+The composite action accepts a compiled BPF ELF object and outputs a SARIF file. The repository workflow publishes it as an artifact and checks the fixture’s C source location.
+
+1. In the GitHub repository, open **Settings → Code security → Code scanning**. Some GitHub layouts list this under **Advanced Security**. Public repositories can use third-party SARIF uploads through Actions. [GitHub SARIF upload documentation](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)
+2. In **Settings → Secrets and variables → Actions → Variables**, set the repository variable `BPFCHECK_UPLOAD_SARIF` to `true`.
+3. Run **Verify bpfcheck**, then open **Security and quality → Code scanning** and look for `R005` at `testdata/sarif/lookup.c`. [Verified R005 alert](https://github.com/amritraj7237/bpfcheck/security/code-scanning/1)
 
 ## Limitations
 

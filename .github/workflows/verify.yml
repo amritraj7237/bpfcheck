@@ -118,7 +118,8 @@ jobs:
         with:
           name: bpfcheck-sarif
           path: bpfcheck.sarif
-      - uses: github/codeql-action/upload-sarif@v4
+      - name: Upload SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v4
         if: vars.BPFCHECK_UPLOAD_SARIF == 'true'
         with:
           sarif_file: ${{ steps.scan.outputs.sarif_path }}

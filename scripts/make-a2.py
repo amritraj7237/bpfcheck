@@ -70,13 +70,13 @@ def header(page):
               MARGIN + 34, 200, 795, 23, "#E0ECF3")
     rectangle(page, WIDTH - MARGIN - 192, 83, 160, 76, "#255063", radius=10)
     text(page, "A2 PROJECT SHEET", WIDTH - MARGIN - 176, 101, 14, WHITE, "Helvetica-Bold")
-    text(page, "420 × 594 mm", WIDTH - MARGIN - 176, 125, 17, "#BFE6DE")
+    text(page, "420 x 594 mm", WIDTH - MARGIN - 176, 125, 17, "#BFE6DE")
 
 
 def flow(page):
     section(page, "From an ELF object to an explanation", MARGIN, 304)
     cards = [
-        ("01  Input", "Compiled BPF ELF", "Select a program and kernel profile. Target BTF resolves CO-RE relocations and supported kfunc calls."),
+        ("01  Input", "Compiled BPF ELF", "Choose a program and profile. Target BTF resolves CO-RE relocations and supported kfuncs."),
         ("02  Decode", "Instructions + CFG", "Decode raw instruction slots, record basic blocks, and validate jump targets."),
         ("03  Analyze", "Abstract verifier", "Track scalar bounds, call frames, packets, map aliases, and live references across paths."),
         ("04  Report", "Verdict + path", "Show the rule, failing instruction, execution path, and a kernel-style explanation."),
@@ -100,11 +100,11 @@ def demo(page, x, width):
         "bad_r005: REJECT (R005)",
         "call bpf_map_lookup_elem",
         "R0 = map_value_or_null(counts)",
-        "load *(u64 *)(R0 + 0)   ← may be NULL",
+        "load *(u64 *)(R0 + 0)   <- may be NULL",
         "Check R0 before dereferencing it.",
     ]
     for index, entry in enumerate(example):
-        text(page, entry.replace("←", "<-"), x + 19, 662 + index * 23, 16, "#A5E5D3" if index == 0 else WHITE, "Courier")
+        text(page, entry, x + 19, 662 + index * 23, 16, "#A5E5D3" if index == 0 else WHITE, "Courier")
     section(page, "What the checker tracks", x, 819)
     details = [
         ("Registers and stack", "Follow static calls and verify typed global functions. Track register types and byte initialization in each frame."),
@@ -144,7 +144,9 @@ def stages(page, evidence, x, width):
         rectangle(page, x, top, width, 68, background, radius=8)
         text(page, str(index), x + 13, top + 10, 23, TEAL, "Helvetica-Bold")
         text(page, heading, x + 47, top + 9, 16, INK, "Helvetica-Bold")
-        paragraph(page, status + " · " + entry.get("detail", defaults[index]), x + 47, top + 34, width - 63, 13)
+        paragraph(page, status + " - " + entry.get("detail", defaults[index]), x + 47, top + 34, width - 63, 13)
+        if entry.get("alert"):
+            page.linkURL(entry["alert"], (x, HEIGHT - top - 68, x + width, HEIGHT - top), relative=0)
 
 
 def results(page, evidence):

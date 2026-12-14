@@ -19,8 +19,10 @@
       "detail": "Host matched 144/144 synthetic programs with zero false accepts."
     },
     "4": {
-      "status": "Partial",
-      "detail": "The run verified the R005 source location. Alert verification has its own run record."
+      "status": "Verified",
+      "detail": "GitHub reports R005 at testdata/sarif/lookup.c, line 8.",
+      "run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250815585",
+      "alert": "https://github.com/amritraj7237/bpfcheck/security/code-scanning/1"
     },
     "5": {
       "status": "Verified",
@@ -229,7 +231,13 @@
     "rule": "R005",
     "source": "testdata/sarif/lookup.c",
     "line": 8,
-    "path_steps": 7
+    "path_steps": 7,
+    "code_scanning": {
+      "alert": "https://github.com/amritraj7237/bpfcheck/security/code-scanning/1",
+      "ref": "refs/heads/finish-bpfcheck",
+      "analysis_revision": "10fb9905cc22898e7e4b6018c98082b7cb084027",
+      "state": "open"
+    }
   },
   "implementation_runs": {
     "package_tests": "https://github.com/amritraj7237/bpfcheck/actions/runs/49206795233",
@@ -238,7 +246,8 @@
     "helpers": "https://github.com/amritraj7237/bpfcheck/actions/runs/49209161217",
     "program_types": "https://github.com/amritraj7237/bpfcheck/actions/runs/49248726443",
     "kfuncs": "https://github.com/amritraj7237/bpfcheck/actions/runs/49249843796",
-    "expanded_corpora": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266"
+    "expanded_corpora": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266",
+    "code_scanning": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250815585"
   },
   "remaining_disagreements": [
     {
