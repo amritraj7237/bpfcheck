@@ -115,6 +115,7 @@ type checker struct {
 	globals   map[int]globalFunction
 	kfuncs    map[int]kernelFunction
 	attached  map[int64]btf.Type
+	lsmReturn bool
 }
 
 func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec, options Options) Result {

@@ -6,7 +6,7 @@ import (
 	"github.com/cilium/ebpf/btf"
 )
 
-func (c checker) attachContext() (map[int64]btf.Type, *failure) {
+func (c *checker) attachContext() (map[int64]btf.Type, *failure) {
 	program := c.program
 	if program.Type != ebpf.Tracing && program.Type != ebpf.LSM {
 		return nil, nil
@@ -82,6 +82,11 @@ func (c checker) attachContext() (map[int64]btf.Type, *failure) {
 	if (program.AttachType == ebpf.AttachTraceFExit || program.AttachType == ebpf.AttachLSMMac) && result != nil {
 		if _, void := btf.UnderlyingType(result).(*btf.Void); !void {
 			fields[int64(len(params))*8] = result
+			// Newer targets enforce a hook-specific return range. The BTF
+			// symbol identifies that verifier feature even on a reused profile.
+			var rangeCheck *btf.Func
+			c.lsmReturn = program.AttachType == ebpf.AttachLSMMac &&
+				target.TypeByName("bpf_lsm_get_retval_range", &rangeCheck) == nil
 		}
 	}
 	return fields, nil

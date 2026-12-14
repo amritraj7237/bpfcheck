@@ -39,6 +39,16 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 			return nil, "", deny("R011", "R0 must contain a scalar return value at exit")
 		}
 		if node.Function == 0 {
+			if c.lsmReturn {
+				minimum, maximum := int64(-4095), int64(0)
+				switch c.program.AttachTo {
+				case "xfrm_state_pol_flow_match", "audit_rule_known", "inode_xattr_skipcap":
+					minimum, maximum = 0, 1
+				}
+				if value.SMin < minimum || value.SMax > maximum {
+					return nil, "", deny("R011", "LSM hook %s requires R0 in [%d,%d] at exit", c.program.AttachTo, minimum, maximum)
+				}
+			}
 			if limit, limited := progtypes.ReturnLimit(c.program.Type, c.program.AttachType); limited && (value.SMin < 0 || value.SMax > limit) {
 				return nil, "", deny("R011", "%s requires R0 to be in [0,%d] at exit", c.program.Type, limit)
 			}
