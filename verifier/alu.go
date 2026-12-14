@@ -60,6 +60,10 @@ func (c checker) alu(inst asm.Instruction, machine *state.Machine) *failure {
 	a, aNumeric := left.Number()
 	b, bNumeric := right.Number()
 	if !aNumeric || !bNumeric {
+		if !word && op == asm.Add && aNumeric {
+			left, right = right, left
+			b, bNumeric = a, true
+		}
 		if word || !bNumeric || (op != asm.Add && op != asm.Sub) {
 			return deny("R008", "%s cannot combine %s and %s", op, left, right)
 		}

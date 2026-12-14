@@ -87,7 +87,7 @@ jobs:
         run: |
           bash scripts/compile-fixtures.sh
           go test -c -o build/diff.test ./diff
-          go run github.com/go-vimto/vimto@v0.5.0 -kernel "ghcr.io/cilium/ci-kernels:$IMAGE" -- \
+          go run github.com/go-vimto/vimto@v0.5.0 -sudo -kernel "ghcr.io/cilium/ci-kernels:$IMAGE" exec -- \
             env BPFCHECK_REAL_KERNEL=1 BPFCHECK_KERNEL_PROFILE="$PROFILE" \
               BPFCHECK_REQUIRE_PROFILE=1 BPFCHECK_GOLDEN_OBJECTS="$PWD/build/fixtures" \
               BPFCHECK_DIFF_REPORT="$PWD/build/profile-$PROFILE.json" "$PWD/build/diff.test" -test.v
@@ -108,7 +108,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y clang
       - run: |
           mkdir -p build
-          "$BPFCHECK_CLANG" -O2 -g -target bpf -c testdata/c/bad_r005.c -o build/example.o
+          "$BPFCHECK_CLANG" -O2 -g -target bpf -c testdata/sarif/lookup.c -o build/example.o
       - id: scan
         uses: ./
         with:
@@ -117,6 +117,7 @@ jobs:
       - name: Verify the diagnostic and its source location
         run: jq -e '.runs[0].results[0] | .ruleId == "R005" and .locations[0].physicalLocation.region.startLine > 0' bpfcheck.sarif
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: bpfcheck-sarif
           path: bpfcheck.sarif

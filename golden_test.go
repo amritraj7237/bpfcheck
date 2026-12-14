@@ -112,7 +112,7 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-var instructionLine = regexp.MustCompile("(?m)^\\s*[0-9a-fA-F]+:\\s*((?:[0-9a-fA-F]{2}(?:[ \\t]+|[0-9a-fA-F]{2}))+)")
+var instructionLine = regexp.MustCompile(`(?m)^\s*[0-9a-fA-F]+:\s*((?:[0-9a-fA-F]{2}(?:[ \t]+|[0-9a-fA-F]{2}))+)`)
 var byteField = regexp.MustCompile("^[0-9a-fA-F]+$")
 
 func disassemblyBytes(text []byte) string {
