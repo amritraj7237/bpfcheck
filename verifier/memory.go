@@ -14,6 +14,9 @@ const (
 
 func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 	class, mode := inst.OpCode.Class(), inst.OpCode.Mode()
+	if mode == asm.AtomicMode {
+		return c.atomic(inst, machine)
+	}
 	load := class == asm.LdXClass
 	signed := mode == asm.MemSXMode
 	if mode != asm.MemMode && (!load || !signed || !c.options.Profile.ISA4) {

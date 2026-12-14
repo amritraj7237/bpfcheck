@@ -25,6 +25,9 @@ func (c checker) alu(inst asm.Instruction, machine *state.Machine) *failure {
 		}
 	}
 	if op == asm.Mov {
+		if inst.Offset != 0 {
+			return unsupported("MOV with a nonzero offset, including address-space casts, is outside the selected Linux profiles")
+		}
 		if word {
 			number, ok := right.Number()
 			if !ok {
@@ -60,7 +63,7 @@ func (c checker) alu(inst asm.Instruction, machine *state.Machine) *failure {
 	a, aNumeric := left.Number()
 	b, bNumeric := right.Number()
 	if !aNumeric || !bNumeric {
-		if c.options.Privileged && !c.options.Unprivileged && !word && op == asm.Sub &&
+		if c.options.Privileged && !c.options.Unprivileged && op == asm.Sub &&
 			left.Kind == state.PacketEnd && right.Kind == state.Packet {
 			// The privileged kernel treats the packet length as an unknown scalar.
 			machine.Registers[inst.Dst] = state.Value(domain.Unknown())

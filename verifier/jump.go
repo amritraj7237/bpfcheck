@@ -83,6 +83,8 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		}
 		return []work{{index: node.Target, machine: machine}}, "", nil
 	case asm.JEq, asm.JNE, asm.JGT, asm.JGE, asm.JLT, asm.JLE, asm.JSet, asm.JSGT, asm.JSGE, asm.JSLT, asm.JSLE:
+	case asm.JCOND:
+		return nil, "", unsupported("conditional may_goto instructions require a kernel newer than the selected profiles")
 	default:
 		return nil, "", unsupported("jump opcode %s is outside the modeled instruction set", inst.OpCode)
 	}
