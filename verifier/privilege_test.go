@@ -55,3 +55,25 @@ func TestPrivilegedStackValueRemainsUnknown(t *testing.T) {
 		t.Fatalf("privileged read must retain both feasible branches: %+v", result)
 	}
 }
+
+func TestPacketDifferenceAndPointerReturn(t *testing.T) {
+	packetLength := &ebpf.ProgramSpec{Type: ebpf.XDP, Instructions: asm.Instructions{
+		asm.LoadMem(asm.R2, asm.R1, 0, asm.Word),
+		asm.LoadMem(asm.R3, asm.R1, 4, asm.Word),
+		asm.Sub.Reg(asm.R3, asm.R2),
+		asm.Mov.Imm(asm.R0, 2), asm.Return(),
+	}}
+	pointerReturn := &ebpf.ProgramSpec{Type: ebpf.SocketFilter, Instructions: asm.Instructions{
+		asm.Mov.Reg(asm.R0, asm.R1), asm.Return(),
+	}}
+	for _, privileged := range []bool{false, true} {
+		options := Options{Privileged: privileged}
+		if result := Check("packet_length", packetLength, nil, options); (privileged && result.Verdict != Accept) ||
+			(!privileged && result.Rule != "R008") {
+			t.Fatalf("unexpected packet difference verdict with privileged=%t: %+v", privileged, result)
+		}
+		if result := Check("pointer_return", pointerReturn, nil, options); result.Rule != "R011" {
+			t.Fatalf("an exit must use a scalar with privileged=%t: %+v", privileged, result)
+		}
+	}
+}

@@ -60,6 +60,12 @@ func (c checker) alu(inst asm.Instruction, machine *state.Machine) *failure {
 	a, aNumeric := left.Number()
 	b, bNumeric := right.Number()
 	if !aNumeric || !bNumeric {
+		if c.options.Privileged && !c.options.Unprivileged && !word && op == asm.Sub &&
+			left.Kind == state.PacketEnd && right.Kind == state.Packet {
+			// The privileged kernel treats the packet length as an unknown scalar.
+			machine.Registers[inst.Dst] = state.Value(domain.Unknown())
+			return nil
+		}
 		if !word && op == asm.Add && aNumeric {
 			left, right = right, left
 			b, bNumeric = a, true
