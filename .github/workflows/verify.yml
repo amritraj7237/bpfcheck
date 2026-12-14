@@ -78,25 +78,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.x"
-      - name: Install QEMU and allow the runner to open its KVM device
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y qemu-system-x86 clang acl
-          if [ -c /dev/kvm ]; then
-            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
-          fi
+          go-version: "1.25.x"
+      - run: sudo apt-get update -q && sudo apt-get install -y qemu-system-x86 busybox-static clang
       - name: Boot the requested kernel and verify the profile
         env:
           PROFILE: ${{ matrix.profile }}
           IMAGE: ${{ matrix.image }}
         run: |
           bash scripts/compile-fixtures.sh
-          go test -c -o build/diff.test ./diff
-          go run github.com/go-vimto/vimto@v0.5.0 -sudo -volume "$PWD/build:$PWD/build" \
-            -kernel "ghcr.io/cilium/ci-kernels:$IMAGE" exec -- \
-            env BPFCHECK_REAL_KERNEL=1 BPFCHECK_KERNEL_PROFILE="$PROFILE" \
-              BPFCHECK_REQUIRE_PROFILE=1 BPFCHECK_GOLDEN_OBJECTS="$PWD/build/fixtures" \
-              BPFCHECK_DIFF_REPORT="$PWD/build/profile-$PROFILE.json" "$PWD/build/diff.test" -test.v
+          bash scripts/test-kernel-profile.sh "$PROFILE" "$IMAGE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
