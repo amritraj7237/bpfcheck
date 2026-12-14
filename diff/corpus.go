@@ -15,6 +15,8 @@ type Case struct {
 	KernelProgram *ebpf.ProgramSpec
 	Maps          map[string]*ebpf.MapSpec
 	CheckerError  error
+	Collection    *ebpf.CollectionSpec
+	AttachProgram *ebpf.ProgramSpec
 }
 
 // SyntheticCorpus varies signedness, register values, memory widths and offsets,

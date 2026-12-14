@@ -12,6 +12,10 @@ func (c *checker) attachContext() (map[int64]btf.Type, *failure) {
 		return nil, nil
 	}
 	target := c.options.TargetBTF
+	if c.options.AttachTargetBTF != nil &&
+		(program.AttachType == ebpf.AttachTraceFEntry || program.AttachType == ebpf.AttachTraceFExit) {
+		target = c.options.AttachTargetBTF
+	}
 	if target == nil || program.AttachTo == "" {
 		return nil, unsupported("%s attach target %q needs target BTF", program.Type, program.AttachTo)
 	}

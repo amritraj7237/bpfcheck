@@ -10,6 +10,7 @@ import (
 	"github.com/amritraj7237/bpfcheck/loader"
 	"github.com/amritraj7237/bpfcheck/progtypes"
 	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/rlimit"
 )
@@ -134,8 +135,17 @@ func addObject(t *testing.T, report *Report, options verifier.Options, source, p
 		original := collection.Programs[name]
 		program, err := loader.Relocate(collection, original, options.TargetBTF)
 		options.ObjectBTF = collection.Types
+		options.AttachTargetBTF = nil
+		var attach *ebpf.ProgramSpec
+		if original.Type == ebpf.Tracing && (original.AttachType == ebpf.AttachTraceFEntry || original.AttachType == ebpf.AttachTraceFExit) {
+			candidate := collection.Programs[original.AttachTo]
+			if candidate != nil && (candidate.Type == ebpf.XDP || candidate.Type == ebpf.SchedCLS) {
+				attach = candidate
+				options.AttachTargetBTF = collection.Types
+			}
+		}
 		report.Add(Compare(Case{Source: source, Name: label + ":" + name, Program: program,
-			KernelProgram: original, CheckerError: err, Maps: collection.Maps}, options))
+			KernelProgram: original, CheckerError: err, Maps: collection.Maps, Collection: collection, AttachProgram: attach}, options))
 	}
 }
 

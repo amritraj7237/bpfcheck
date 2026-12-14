@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -27,7 +28,8 @@ func Compare(c Case, options verifier.Options) Observation {
 		Source: c.Source, Name: c.Name,
 	}
 	if c.CheckerError != nil {
-		out.Checker = verifier.Result{Program: c.Name, Verdict: verifier.Unsupported, Reason: c.CheckerError.Error()}
+		out.Checker = verifier.Result{Program: c.Name, Section: c.KernelProgram.SectionName, Profile: options.Profile.Version,
+			Verdict: verifier.Unsupported, Reason: c.CheckerError.Error()}
 	} else {
 		out.Checker = verifier.Check(c.Name, c.Program, c.Maps, options)
 	}
@@ -46,6 +48,14 @@ func load(c Case, logSuccess bool) (string, string) {
 		input = c.Program
 	}
 	program := input.Copy()
+	if c.AttachProgram != nil {
+		target, err := ebpf.NewProgram(c.AttachProgram.Copy())
+		if err != nil {
+			return "UNAVAILABLE", fmt.Sprintf("load the same-object attach target %s: %v", c.AttachProgram.Name, err)
+		}
+		defer target.Close()
+		program.AttachTarget = target
+	}
 	maps := make(map[string]*ebpf.Map)
 	defer func() {
 		for _, m := range maps {
@@ -62,6 +72,9 @@ func load(c Case, logSuccess bool) (string, string) {
 		if object == nil {
 			spec := c.Maps[name]
 			if spec == nil {
+				if verdict, log := loadWithCollection(c, input, logSuccess); verdict != "" {
+					return verdict, log
+				}
 				return "UNAVAILABLE", "no specification for map " + name
 			}
 			copy := spec.Copy()
@@ -69,6 +82,9 @@ func load(c Case, logSuccess bool) (string, string) {
 			var err error
 			object, err = ebpf.NewMap(copy)
 			if err != nil {
+				if verdict, log := loadWithCollection(c, input, logSuccess); verdict != "" {
+					return verdict, log
+				}
 				return "UNAVAILABLE", fmt.Sprintf("create map %s: %v", name, err)
 			}
 			maps[name] = object
@@ -91,4 +107,42 @@ func load(c Case, logSuccess bool) (string, string) {
 		return verifier.Reject, strings.Join(verifierError.Log, "\n")
 	}
 	return "UNAVAILABLE", err.Error()
+}
+
+// The collection loader resolves virtual kconfig maps and symbolic initial
+// entries in program arrays. An error while loading a dependency cannot be
+// attributed to the subject as a verifier rejection.
+func loadWithCollection(c Case, input *ebpf.ProgramSpec, logSuccess bool) (string, string) {
+	if c.Collection == nil || c.AttachProgram != nil {
+		return "", ""
+	}
+	if input.ByteOrder == binary.BigEndian {
+		return "UNAVAILABLE", "can't load BigEndian program on LittleEndian"
+	}
+	spec := c.Collection.Copy()
+	const subject = "__bpfcheck_subject"
+	spec.Programs[subject] = input.Copy()
+	for _, item := range spec.Maps {
+		item.Pinning = ebpf.PinNone
+	}
+	var options ebpf.CollectionOptions
+	if logSuccess {
+		options.Programs.LogLevel = ebpf.LogLevelBranch
+	}
+	var result struct {
+		Program *ebpf.Program `ebpf:"__bpfcheck_subject"`
+	}
+	if err := spec.LoadAndAssign(&result, &options); err != nil {
+		if !strings.Contains(err.Error(), "program array") {
+			return "UNAVAILABLE", "resolve ELF dependencies: " + err.Error()
+		}
+		collection, err := ebpf.NewCollectionWithOptions(spec, options)
+		if err != nil {
+			return "UNAVAILABLE", "resolve initialized program array: " + err.Error()
+		}
+		defer collection.Close()
+		return verifier.Accept, collection.Programs[subject].VerifierLog
+	}
+	defer result.Program.Close()
+	return verifier.Accept, result.Program.VerifierLog
 }

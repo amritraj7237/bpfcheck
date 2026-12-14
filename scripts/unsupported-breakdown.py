@@ -44,7 +44,8 @@ def kernel_group(log):
         return "Attach target or kernel program type unavailable"
     if "kfuncs:" in log or "kfunc " in log:
         return "Kfunc missing or incompatible with the target"
-    if "no specification for map" in log or "create map " in log:
+    if ("no specification for map" in log or "create map " in log
+            or log.startswith(("resolve ELF dependencies:", "resolve initialized program array:"))):
         return "Kernel harness could not prepare a map"
     if "load BTF maps" in log or "load programs:" in log or "ELF" in log:
         return "ELF loader could not construct a program"

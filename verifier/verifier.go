@@ -23,12 +23,13 @@ const (
 )
 
 type Options struct {
-	Profile      progtypes.Profile
-	Privileged   bool
-	Unprivileged bool
-	Trace        bool
-	TargetBTF    *btf.Spec
-	ObjectBTF    *btf.Spec
+	Profile         progtypes.Profile
+	Privileged      bool
+	Unprivileged    bool
+	Trace           bool
+	TargetBTF       *btf.Spec
+	ObjectBTF       *btf.Spec
+	AttachTargetBTF *btf.Spec
 }
 
 type Rule struct {

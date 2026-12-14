@@ -5,7 +5,7 @@ profile=$1
 image=$2
 work="$PWD/build/vm-$profile"
 root="$work/rootfs"
-mkdir -p "$root"/{bin,dev,proc,sys,fixtures,upstream}
+mkdir -p "$root"/{bin,boot,dev,proc,sys,fixtures,upstream}
 
 registry=https://ghcr.io
 repository=cilium/ci-kernels
@@ -18,12 +18,21 @@ if jq -e '.manifests' >/dev/null <<< "$manifest"; then
   manifest=$(curl -fsSL "$registry/v2/$repository/manifests/$digest" "${auth[@]}" -H "Accept: $formats")
 fi
 while IFS= read -r digest; do
-  curl -fsSL "$registry/v2/$repository/blobs/$digest" "${auth[@]}" -o "$work/layer.tar.gz"
+  curl -fsSL --retry 3 "$registry/v2/$repository/blobs/$digest" "${auth[@]}" -o "$work/layer.tar.gz"
   tar -tf "$work/layer.tar.gz" > "$work/layer-files"
   if grep -Fxq boot/vmlinuz "$work/layer-files"; then
     tar -xOf "$work/layer.tar.gz" boot/vmlinuz > "$work/vmlinuz"
-    break
   fi
+  while IFS= read -r entry; do
+    case "$entry" in
+      boot/config|"boot/config-$image")
+        tar -xOf "$work/layer.tar.gz" -- "$entry" > "$root/boot/pinned-config"
+        ;;
+      bpf_testmod.ko|*/bpf_testmod.ko)
+        tar -xOf "$work/layer.tar.gz" -- "$entry" > "$root/boot/bpf_testmod.ko"
+        ;;
+    esac
+  done < "$work/layer-files"
 done < <(jq -er '.layers[].digest' <<< "$manifest")
 test -s "$work/vmlinuz"
 
@@ -41,6 +50,13 @@ cat > "$root/init" <<'EOF'
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t sysfs sysfs /sys
 exec </dev/console >/dev/console 2>&1
+if [ -s /boot/pinned-config ] && [ ! -s /proc/config.gz ]; then
+  release=$(/bin/busybox uname -r)
+  /bin/busybox cp /boot/pinned-config "/boot/config-$release"
+fi
+if [ -s /boot/bpf_testmod.ko ]; then
+  /bin/busybox insmod /boot/bpf_testmod.ko || printf '%s\n' 'The pinned BPF test module could not be loaded.'
+fi
 
 export BPFCHECK_REAL_KERNEL=1
 export BPFCHECK_REQUIRE_PROFILE=1
