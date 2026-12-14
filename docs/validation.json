@@ -1,6 +1,6 @@
 {
-  "run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266",
-  "source_revision": "67ae2fa92b923505972546fa9547185d6ad715c4",
+  "run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508",
+  "source_revision": "a4cea1f0e5d12a179017ae6bcb0f1802ae5941ea",
   "phases": {
     "0": {
       "status": "Verified",
@@ -12,7 +12,7 @@
     },
     "2": {
       "status": "Verified",
-      "detail": "Host matched 92/93 project fixtures."
+      "detail": "Host matched 112/113 project fixtures."
     },
     "3": {
       "status": "Verified",
@@ -21,7 +21,7 @@
     "4": {
       "status": "Verified",
       "detail": "GitHub reports R005 at testdata/sarif/lookup.c, line 8.",
-      "run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250815585",
+      "run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508",
       "alert": "https://github.com/amritraj7237/bpfcheck/security/code-scanning/1"
     },
     "5": {
@@ -31,38 +31,38 @@
   },
   "kernel_results": [
     {
-      "kernel": "7.0.0-1018-aws",
+      "kernel": "7.0.0-1020-azure",
       "profile": "6.8",
       "sources": {
         "cilium/ebpf": {
           "total": 207,
-          "compared": 46,
-          "matched": 46,
+          "compared": 81,
+          "matched": 81,
           "false_accepts": 0,
           "false_rejects": 0,
-          "checker_unsupported": 160,
-          "kernel_unavailable": 121,
+          "checker_unsupported": 125,
+          "kernel_unavailable": 118,
           "agreement_percent": 100
         },
         "golden": {
-          "total": 93,
-          "compared": 93,
-          "matched": 92,
+          "total": 113,
+          "compared": 113,
+          "matched": 112,
           "false_accepts": 0,
           "false_rejects": 1,
           "checker_unsupported": 0,
           "kernel_unavailable": 0,
-          "agreement_percent": 98.9247311827957
+          "agreement_percent": 99.11504424778761
         },
         "libbpf-bootstrap": {
           "total": 29,
-          "compared": 15,
-          "matched": 14,
+          "compared": 21,
+          "matched": 21,
           "false_accepts": 0,
-          "false_rejects": 1,
-          "checker_unsupported": 14,
-          "kernel_unavailable": 5,
-          "agreement_percent": 93.33333333333333
+          "false_rejects": 0,
+          "checker_unsupported": 8,
+          "kernel_unavailable": 3,
+          "agreement_percent": 100
         },
         "synthetic": {
           "total": 144,
@@ -82,33 +82,33 @@
       "sources": {
         "cilium/ebpf": {
           "total": 207,
-          "compared": 46,
-          "matched": 46,
+          "compared": 81,
+          "matched": 81,
           "false_accepts": 0,
           "false_rejects": 0,
-          "checker_unsupported": 160,
-          "kernel_unavailable": 122,
+          "checker_unsupported": 125,
+          "kernel_unavailable": 120,
           "agreement_percent": 100
         },
         "golden": {
-          "total": 93,
-          "compared": 90,
-          "matched": 89,
+          "total": 113,
+          "compared": 106,
+          "matched": 105,
           "false_accepts": 0,
           "false_rejects": 1,
-          "checker_unsupported": 3,
-          "kernel_unavailable": 3,
-          "agreement_percent": 98.88888888888889
+          "checker_unsupported": 7,
+          "kernel_unavailable": 4,
+          "agreement_percent": 99.05660377358491
         },
         "libbpf-bootstrap": {
           "total": 29,
-          "compared": 15,
-          "matched": 14,
+          "compared": 21,
+          "matched": 21,
           "false_accepts": 0,
-          "false_rejects": 1,
-          "checker_unsupported": 14,
+          "false_rejects": 0,
+          "checker_unsupported": 8,
           "kernel_unavailable": 3,
-          "agreement_percent": 93.33333333333333
+          "agreement_percent": 100
         },
         "synthetic": {
           "total": 144,
@@ -128,33 +128,33 @@
       "sources": {
         "cilium/ebpf": {
           "total": 207,
-          "compared": 46,
-          "matched": 46,
+          "compared": 81,
+          "matched": 81,
           "false_accepts": 0,
           "false_rejects": 0,
-          "checker_unsupported": 160,
-          "kernel_unavailable": 121,
+          "checker_unsupported": 125,
+          "kernel_unavailable": 118,
           "agreement_percent": 100
         },
         "golden": {
-          "total": 93,
-          "compared": 90,
-          "matched": 89,
+          "total": 113,
+          "compared": 110,
+          "matched": 109,
           "false_accepts": 0,
           "false_rejects": 1,
           "checker_unsupported": 3,
           "kernel_unavailable": 3,
-          "agreement_percent": 98.88888888888889
+          "agreement_percent": 99.0909090909091
         },
         "libbpf-bootstrap": {
           "total": 29,
-          "compared": 15,
-          "matched": 14,
+          "compared": 21,
+          "matched": 21,
           "false_accepts": 0,
-          "false_rejects": 1,
-          "checker_unsupported": 14,
+          "false_rejects": 0,
+          "checker_unsupported": 8,
           "kernel_unavailable": 3,
-          "agreement_percent": 93.33333333333333
+          "agreement_percent": 100
         },
         "synthetic": {
           "total": 144,
@@ -174,33 +174,33 @@
       "sources": {
         "cilium/ebpf": {
           "total": 207,
-          "compared": 46,
-          "matched": 46,
+          "compared": 81,
+          "matched": 81,
           "false_accepts": 0,
           "false_rejects": 0,
-          "checker_unsupported": 160,
-          "kernel_unavailable": 121,
+          "checker_unsupported": 125,
+          "kernel_unavailable": 118,
           "agreement_percent": 100
         },
         "golden": {
-          "total": 93,
-          "compared": 93,
-          "matched": 92,
+          "total": 113,
+          "compared": 113,
+          "matched": 112,
           "false_accepts": 0,
           "false_rejects": 1,
           "checker_unsupported": 0,
           "kernel_unavailable": 0,
-          "agreement_percent": 98.9247311827957
+          "agreement_percent": 99.11504424778761
         },
         "libbpf-bootstrap": {
           "total": 29,
-          "compared": 15,
-          "matched": 14,
+          "compared": 21,
+          "matched": 21,
           "false_accepts": 0,
-          "false_rejects": 1,
-          "checker_unsupported": 14,
+          "false_rejects": 0,
+          "checker_unsupported": 8,
           "kernel_unavailable": 3,
-          "agreement_percent": 93.33333333333333
+          "agreement_percent": 100
         },
         "synthetic": {
           "total": 144,
@@ -220,12 +220,12 @@
     "libbpf-bootstrap": 18
   },
   "disassembly_programs": 10,
-  "golden_fixtures": 93,
-  "benchmark_run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266",
+  "golden_fixtures": 113,
+  "benchmark_run": "https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508",
   "benchmarks_linux_ns_per_operation": {
-    "100": 78046,
-    "1000": 998869,
-    "10000": 10496390
+    "100": 87900,
+    "1000": 865002,
+    "10000": 11567123
   },
   "sarif": {
     "rule": "R005",
@@ -234,8 +234,8 @@
     "path_steps": 7,
     "code_scanning": {
       "alert": "https://github.com/amritraj7237/bpfcheck/security/code-scanning/1",
-      "ref": "refs/heads/finish-bpfcheck",
-      "analysis_revision": "10fb9905cc22898e7e4b6018c98082b7cb084027",
+      "ref": "refs/heads/main",
+      "analysis_revision": "a4cea1f0e5d12a179017ae6bcb0f1802ae5941ea",
       "state": "open"
     }
   },
@@ -249,29 +249,20 @@
     "expanded_corpora": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266",
     "code_scanning": "https://github.com/amritraj7237/bpfcheck/actions/runs/49250815585"
   },
+  "round_2_runs": {
+    "baseline": "https://github.com/amritraj7237/bpfcheck/actions/runs/49263061376",
+    "inventory": "https://github.com/amritraj7237/bpfcheck/actions/runs/49263367885",
+    "privileged_packet_length": "https://github.com/amritraj7237/bpfcheck/actions/runs/49263976749",
+    "callbacks_and_tail_calls": "https://github.com/amritraj7237/bpfcheck/actions/runs/49265554118",
+    "helper_buffers_and_context": "https://github.com/amritraj7237/bpfcheck/actions/runs/49266436353",
+    "program_types_and_btf": "https://github.com/amritraj7237/bpfcheck/actions/runs/49267886078",
+    "instruction_modes": "https://github.com/amritraj7237/bpfcheck/actions/runs/49268543656",
+    "kernel_load_availability": "https://github.com/amritraj7237/bpfcheck/actions/runs/49269491752",
+    "repeat_validation": "https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508"
+  },
   "remaining_disagreements": [
     {
-      "kernel": "7.0.0-1018-aws",
-      "corpus": "golden",
-      "case": "bad_r011.o:bad_r011",
-      "checker": "REJECT",
-      "rule": "R011",
-      "reason": "R0 must contain a scalar return value at exit",
-      "kernel_verdict": "ACCEPT",
-      "kernel_log": "processed 2 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
-    },
-    {
-      "kernel": "7.0.0-1018-aws",
-      "corpus": "libbpf-bootstrap",
-      "case": "rust/xdp/src/bpf/xdppass.bpf.o:xdp_pass",
-      "checker": "REJECT",
-      "rule": "R008",
-      "reason": "Sub cannot combine packet_end and packet",
-      "kernel_verdict": "ACCEPT",
-      "kernel_log": "processed 8 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
-    },
-    {
-      "kernel": "5.15.221",
+      "kernel": "7.0.0-1020-azure",
       "corpus": "golden",
       "case": "bad_r011.o:bad_r011",
       "checker": "REJECT",
@@ -282,13 +273,13 @@
     },
     {
       "kernel": "5.15.221",
-      "corpus": "libbpf-bootstrap",
-      "case": "rust/xdp/src/bpf/xdppass.bpf.o:xdp_pass",
+      "corpus": "golden",
+      "case": "bad_r011.o:bad_r011",
       "checker": "REJECT",
-      "rule": "R008",
-      "reason": "Sub cannot combine packet_end and packet",
+      "rule": "R011",
+      "reason": "R0 must contain a scalar return value at exit",
       "kernel_verdict": "ACCEPT",
-      "kernel_log": "processed 8 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
+      "kernel_log": "processed 2 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
     },
     {
       "kernel": "6.1.194",
@@ -301,16 +292,6 @@
       "kernel_log": "processed 2 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
     },
     {
-      "kernel": "6.1.194",
-      "corpus": "libbpf-bootstrap",
-      "case": "rust/xdp/src/bpf/xdppass.bpf.o:xdp_pass",
-      "checker": "REJECT",
-      "rule": "R008",
-      "reason": "Sub cannot combine packet_end and packet",
-      "kernel_verdict": "ACCEPT",
-      "kernel_log": "processed 8 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
-    },
-    {
       "kernel": "6.8.10",
       "corpus": "golden",
       "case": "bad_r011.o:bad_r011",
@@ -319,16 +300,6 @@
       "reason": "R0 must contain a scalar return value at exit",
       "kernel_verdict": "ACCEPT",
       "kernel_log": "processed 2 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
-    },
-    {
-      "kernel": "6.8.10",
-      "corpus": "libbpf-bootstrap",
-      "case": "rust/xdp/src/bpf/xdppass.bpf.o:xdp_pass",
-      "checker": "REJECT",
-      "rule": "R008",
-      "reason": "Sub cannot combine packet_end and packet",
-      "kernel_verdict": "ACCEPT",
-      "kernel_log": "processed 8 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0"
     }
   ]
 }

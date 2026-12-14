@@ -107,9 +107,9 @@ def demo(page, x, width):
         text(page, entry, x + 19, 662 + index * 23, 16, "#A5E5D3" if index == 0 else WHITE, "Courier")
     section(page, "What the checker tracks", x, 819)
     details = [
-        ("Registers and stack", "Follow static calls and verify typed global functions. Track register types and byte initialization in each frame."),
-        ("Ranges and pointers", "Prove buffer and packet bounds and check nullable aliases before access."),
-        ("References and paths", "Track ring-buffer and supported task references until release. Check branch refinements and bounded loops."),
+        ("Registers and stack", "Track types and byte initialization across static calls and helper callbacks. Check atomic reads and writes."),
+        ("Ranges and pointers", "Prove helper buffer and packet bounds and check nullable aliases before access."),
+        ("References and paths", "Track ring-buffer and task references until release. Check branch refinements and bounded loops."),
     ]
     for index, (title, detail) in enumerate(details):
         row = 863 + index * 79
@@ -172,9 +172,17 @@ def results(page, evidence):
         line(page, MARGIN, WIDTH - MARGIN, location + 25)
     if not evidence.get("kernel_results"):
         text(page, "No kernel comparison report is attached to this edition.", MARGIN, top + 121, 16, AMBER)
-    elif evidence.get("remaining_disagreements"):
-        paragraph(page, "The evidence file records the remaining disagreements and links to the full kernel traces.",
-                  MARGIN, top + 259, FULL, 13)
+    else:
+        host = evidence["kernel_results"][0]["sources"]
+        cilium, bootstrap = (host[name] for name in ("cilium/ebpf", "libbpf-bootstrap"))
+        coverage = "Host checker unsupported: " + ", ".join(
+            f"{suite['checker_unsupported']}/{suite['total']} {name}"
+            for name, suite in (("cilium/ebpf", cilium), ("libbpf-bootstrap", bootstrap))
+        ) + "."
+        paragraph(page, coverage, MARGIN, top + 254, FULL, 13)
+        if evidence.get("remaining_disagreements"):
+            paragraph(page, "See the validation record for each verdict disagreement and its kernel trace.",
+                      MARGIN, top + 274, FULL, 13)
 
 
 def footer(page, evidence):

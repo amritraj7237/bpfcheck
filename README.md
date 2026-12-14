@@ -39,7 +39,7 @@ bpfcheck -cfg lookup.o
 | `-disasm`, `-cfg` | Inspect the decoded bytecode or its basic blocks. |
 | `-kernel 5.15`, `6.1`, `6.8` | Select the modeled instruction and verifier profile. The default is 6.8. |
 | `-btf PATH` | Supply target kernel BTF for CO-RE relocations and kfunc prototypes. Kfunc analysis uses `/sys/kernel/btf/vmlinux` by default when present. |
-| `-privileged` | Model privileged direct stack reads on the tested Linux 6.1 and 6.8 profiles. Root differential runs select this mode. |
+| `-privileged` | Model privileged direct stack reads on the tested Linux 6.1 and 6.8 profiles and packet-length pointer subtraction. Root differential runs select this mode. |
 | `-unprivileged` | Apply stricter pointer exposure checks on helper buffers and reject direct subprogram calls. |
 
 Exit code `0` means every selected program passed the modeled checks. Code `1` means at least one program was rejected or requires unsupported semantics. Code `2` means an input or usage error. The verdict text distinguishes `REJECT` from `UNSUPPORTED`.
@@ -88,7 +88,7 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 | Corpus | What is compared |
 | --- | --- |
 | Synthetic programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
-| Project fixtures | 93 C programs covering verifier rules, helper calls, contexts and kfuncs. |
+| Project fixtures | 113 C programs covering verifier rules, helper calls, contexts and kfuncs. |
 | cilium/ebpf | All 57 ELF objects in the pinned module’s test data. |
 | libbpf-bootstrap | All 18 BPF C sources under the pinned `examples` tree, including those used by Rust examples. |
 
@@ -96,26 +96,26 @@ GitHub Actions records the running kernel, profile, verdicts, verifier logs, agr
 
 The case inventory lists checker limitations, kernel load failures, and verdict disagreements with program and section names. [Differential gaps](docs/unsupported-breakdown.md)
 
-The Linux `7.0.0-1018-aws` host used the 6.8 checker profile. The run artifacts include every case, including unsupported and unavailable results. [Validation record](docs/validation.json) · [GitHub Actions run](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
+The Linux `7.0.0-1020-azure` host used the 6.8 checker profile. The run artifacts record verdicts and the reasons for unpaired cases. [Validation record](docs/validation.json) · [GitHub Actions run](https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508)
 
 | Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects | Checker unsupported | Kernel unavailable |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Synthetic programs | 144 | 144 | 144 | 100% | 0 | 0 | 0 | 0 |
-| Project C fixtures | 93 | 93 | 92 | 98.92% | 0 | 1 | 0 | 0 |
-| cilium/ebpf | 207 | 46 | 46 | 100% | 0 | 0 | 160 | 121 |
-| libbpf-bootstrap | 29 | 15 | 14 | 93.33% | 0 | 1 | 14 | 5 |
+| Synthetic programs | 144 | 144 | 144 | 100.00% | 0 | 0 | 0 | 0 |
+| Project C fixtures | 113 | 113 | 112 | 99.12% | 0 | 1 | 0 | 0 |
+| cilium/ebpf | 207 | 81 | 81 | 100.00% | 0 | 0 | 125 | 118 |
+| libbpf-bootstrap | 29 | 21 | 21 | 100.00% | 0 | 0 | 8 | 3 |
 
-The earlier privileged baseline accepted some direct stack reads that the strict checker rejected. The remaining disagreements are the R011 fixture, where the checker requires a scalar exit return, and the upstream XDP example, where the checker rejects `data_end - data`. Both occurred on all measured kernels. [Privileged comparison](docs/privilege-comparison.md) · [Per-case kernel logs](docs/validation.json)
+The remaining disagreement is the R011 fixture on each kernel. The checker requires a scalar return while the privileged kernel loads this fixture with a pointer in R0. The two packet-length subtraction fixtures and the upstream XDP example agree with the measured kernels. [Privileged comparison](docs/privilege-comparison.md) · [Per-case kernel logs](docs/validation.json)
 
-The profiles job boots the pinned kernels in isolated QEMU guests and checks their reported releases before running the same four corpora. Each fraction gives matching verdicts over paired decisions. [Guest artifacts](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
+The profiles job boots each pinned kernel in an isolated QEMU guest and verifies its release before checking the same four corpora. The fractions show matching verdicts over paired decisions. [Guest artifacts](https://github.com/amritraj7237/bpfcheck/actions/runs/49269960508)
 
 | Booted Linux kernel | Synthetic | Project C | cilium/ebpf | libbpf-bootstrap | False accepts | False rejects |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5.15.221 | 144/144 | 89/90 | 46/46 | 14/15 | 0 | 2 |
-| 6.1.194 | 144/144 | 89/90 | 46/46 | 14/15 | 0 | 2 |
-| 6.8.10 | 144/144 | 92/93 | 46/46 | 14/15 | 0 | 2 |
+| 5.15.221 | 144/144 | 105/106 | 81/81 | 21/21 | 0 | 1 |
+| 6.1.194 | 144/144 | 109/110 | 81/81 | 21/21 | 0 | 1 |
+| 6.8.10 | 144/144 | 112/113 | 81/81 | 21/21 | 0 | 1 |
 
-The 5.15 and 6.1 profiles omit the modeled v4 instruction additions, including long jumps and signed division. Linux 6.8 enables those instructions. The three task kfunc fixtures were outside the 5.15 and 6.1 profiles and had paired verdicts on 6.8 and the host. BTF relocation uses the target kernel’s types. [Full verification logs](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
+The lowest paired agreement was 99.06%, meeting the 98% target. The under-10% unsupported target was missed for both upstream corpora. On the host, cilium/ebpf had 125/207 (60.39%) unsupported and libbpf-bootstrap had 8/29 (27.59%). [Full case inventory](docs/unsupported-breakdown.md)
 
 ## GitHub Actions
 
@@ -127,7 +127,11 @@ The composite action accepts a compiled BPF ELF object and outputs a SARIF file.
 
 ## Limitations
 
-The checker covers little-endian Linux targets. Indirect calls, callback function pointers, unmodeled BTF prototypes and kfunc flags, unmodeled program types, and unfamiliar instruction modes report `UNSUPPORTED`. Global BTF memory arguments and task kfuncs use the 6.8 profile. Variable helper buffer lengths, subprogram tail calls, some socket buffer context fields, and direct packet buffers for certain helpers are outside the model. Raw tracepoint checks cover program loading. Hook-specific argument bounds also depend on the eventual attachment. Kernel configuration and verifier settings can change the actual verdict.
+The checker models little-endian targets. Byte order accounts for 91 of the 125 unsupported cilium/ebpf cases. Other blockers include objects without a loadable entry point, unresolved relocations, unknown kfunc contracts and an invalid helper ID. Libbpf-bootstrap has 8 unsupported cases from stack capture, ELF or map loading, and missing attach targets or unmodeled BTF contexts. [Case counts and diagnostics](docs/unsupported-breakdown.md)
+
+Register-indirect calls remain unsupported. BTF-dependent program types require a known target and argument layout. Arbitrary fmod_ret contracts, extension targets, struct_ops registration, and unrecognized kfunc flags stay outside the model. The 5.15 and 6.1 profiles omit the v4 ISA additions, including long jumps and signed division. The tested profiles also leave may_goto and address-space casts unsupported.
+
+The kernel load harness could not obtain a verdict for 118 cilium/ebpf and 3 libbpf-bootstrap cases on the host, compared with 121 and 5 in the round 2 baseline. The inventory lists each load failure, including incompatible byte order, missing targets, unresolved maps and older-kernel feature limits. [Baseline artifacts](https://github.com/amritraj7237/bpfcheck/actions/runs/49263061376) · [Kernel load failures](docs/unsupported-breakdown.md#kernel-unavailable)
 
 ## Contributing and references
 
