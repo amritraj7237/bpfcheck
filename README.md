@@ -40,7 +40,7 @@ bpfcheck -cfg lookup.o
 | `-kernel 5.15`, `6.1`, `6.8` | Select the modeled instruction and verifier profile. The default is 6.8. |
 | `-btf PATH` | Supply target kernel BTF for CO-RE relocations, for example `/sys/kernel/btf/vmlinux`. |
 | `-privileged` | Model privileged direct stack reads on the tested Linux 6.1 and 6.8 profiles. Root differential runs select this mode. |
-| `-unprivileged` | Apply stricter pointer exposure checks when a helper reads stack buffers. |
+| `-unprivileged` | Apply stricter pointer exposure checks on helper buffers and reject direct subprogram calls. |
 
 Exit code `0` means every selected program passed the modeled checks. Code `1` means at least one program was rejected or requires unsupported semantics. Code `2` means an input or usage error. The verdict text distinguishes `REJECT` from `UNSUPPORTED`.
 
@@ -115,7 +115,7 @@ The composite action accepts a compiled BPF ELF object and outputs a SARIF file.
 
 ## Limitations
 
-The checker models the listed contexts and helper signatures for little-endian Linux targets. It reports `UNSUPPORTED` for unmodeled program types, BPF subprograms, kernel functions, and instructions outside its model. Verifier settings, attach types, privileges, and distribution kernel configuration can change a real verdict. An `ACCEPT` from bpfcheck is a prediction within its supported model. Use the actual kernel verdict for deployment.
+The checker models the listed contexts and helper signatures for little-endian Linux targets. It follows direct BPF subprogram calls and independently checks supported global BTF prototypes. Function pointers, kernel functions, unmodeled global prototypes, other program types, and instructions outside the model report `UNSUPPORTED`. Verifier settings, attach types, privileges, and distribution kernel configuration can change a real verdict. An `ACCEPT` from bpfcheck is a prediction within its supported model. Use the actual kernel verdict for deployment.
 
 ## Contributing and references
 

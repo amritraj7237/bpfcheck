@@ -174,7 +174,7 @@ func swap(inst asm.Instruction, value domain.Scalar) (domain.Scalar, bool) {
 
 func offsetPointer(pointer state.Reg, amount domain.Scalar, subtract bool) (state.Reg, bool) {
 	switch pointer.Kind {
-	case state.Stack, state.MapValue, state.Packet:
+	case state.Stack, state.MapValue, state.Packet, state.Memory:
 	default:
 		return pointer, false
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/amritraj7237/bpfcheck/internal/fixtures"
 	"github.com/amritraj7237/bpfcheck/loader"
 	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 )
 
@@ -88,7 +90,9 @@ func TestGolden(t *testing.T) {
 			if program == nil {
 				t.Fatalf("program %q is missing from %s", name, object)
 			}
-			result := verifier.Check(name, program, collection.Maps, verifier.Options{Trace: true, Unprivileged: true})
+			// Direct subprogram calls require BPF loading privileges on Linux.
+			unprivileged := !slices.ContainsFunc(program.Instructions, func(inst asm.Instruction) bool { return inst.IsFunctionCall() })
+			result := verifier.Check(name, program, collection.Maps, verifier.Options{Trace: true, Unprivileged: unprivileged})
 			var output strings.Builder
 			fmt.Fprint(&output, result.Verdict)
 			if result.Rule != "" {

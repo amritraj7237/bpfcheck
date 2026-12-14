@@ -45,6 +45,8 @@ var Rules = []Rule{
 	{"R010", "Invalid control flow", "jump out of range or unreachable insn"},
 	{"R011", "Invalid exit or unproven termination", "invalid R0 at exit or loop is not bounded"},
 	{"R012", "Pointer exposure", "leaks addr into memory"},
+	{"R013", "Invalid BPF call depth or combined stack", "call stack too deep or combined stack size too large"},
+	{"R014", "Invalid BTF subprogram argument", "subprogram argument type does not match BTF"},
 }
 
 type TraceStep struct {
@@ -104,6 +106,8 @@ type checker struct {
 	graph     cfg.Graph
 	processed int
 	lines     []*btf.Line
+	stackUsed []int
+	globals   map[int]globalFunction
 }
 
 func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec, options Options) Result {
@@ -122,8 +126,8 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 		return c.finish(result, unsupported("object exceeds the %d-instruction analysis budget", MaxInstructions), nil)
 	}
 	for _, instruction := range program.Instructions {
-		if instruction.IsFunctionReference() {
-			return c.finish(result, unsupported("BPF subprogram calls and function addresses require interprocedural analysis"), nil)
+		if instruction.IsFunctionReference() && !instruction.IsFunctionCall() {
+			return c.finish(result, unsupported("BPF function addresses and indirect calls are outside the modeled instruction set"), nil)
 		}
 	}
 	graph, issue := cfg.Build(program.Instructions)
@@ -149,9 +153,32 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 				result.Trace = append(result.Trace, c.traceStep(byPC[pc], ""))
 			}
 		}
+		if issue.Unsupported {
+			return c.finish(result, unsupported("%s", issue.Reason), nil)
+		}
 		return c.finish(result, deny("R010", "%s", issue.Reason), nil)
 	}
+	c.stackUsed = make([]int, len(graph.Nodes))
+	if index, fault := c.callLimits(); fault != nil {
+		return c.finish(result, fault, &trace{index: index})
+	}
 	queue := []work{{index: 0, machine: state.Initial()}}
+	c.globals = make(map[int]globalFunction)
+	for index, node := range graph.Nodes {
+		if index == 0 || index != node.Function {
+			continue
+		}
+		definition := btf.FuncMetadata(&node.Instruction)
+		if definition == nil || definition.Linkage != btf.GlobalFunc {
+			continue
+		}
+		function, fault := c.globalFunction(definition)
+		if fault != nil {
+			return c.finish(result, fault, &trace{index: index})
+		}
+		c.globals[index] = function
+		queue = append(queue, work{index: index, machine: state.Subprogram(index, function.args)})
+	}
 	cache := make(map[int][]cached)
 	var last *trace
 	for len(queue) > 0 {
@@ -199,9 +226,12 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 				return c.finish(result, deny("R011", "execution reaches the end without an exit instruction"), current)
 			}
 			successor.previous = current
-			successor.backEdge = successor.index <= item.index
+			successor.backEdge = successor.index <= item.index && successor.machine.Frame() == item.machine.Frame()
 			queue = append(queue, successor)
 		}
+	}
+	if index, fault := c.callLimits(); fault != nil {
+		return c.finish(result, fault, &trace{index: index})
 	}
 	return c.finish(result, nil, last)
 }

@@ -68,14 +68,11 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 			}
 		}
 	}
-	for reg := asm.R1; reg <= asm.R5; reg++ {
-		machine.Registers[reg] = state.Reg{}
-	}
 	if signature.MapResult {
 		machine.NextPointerID++
-		machine.Registers[asm.R0] = state.Reg{Kind: state.MapValueOrNull, MapName: mapName, ID: machine.NextPointerID}
+		machine.SetReturn(state.Reg{Kind: state.MapValueOrNull, MapName: mapName, ID: machine.NextPointerID})
 	} else {
-		machine.Registers[asm.R0] = state.Value(domain.Unknown())
+		machine.SetReturn(state.Value(domain.Unknown()))
 	}
 	if c.options.Trace {
 		return fmt.Sprintf("R0 = %s; R1–R5 clobbered", machine.Registers[asm.R0]), nil
@@ -92,10 +89,11 @@ func (c checker) helperMemory(machine state.Machine, value state.Reg, size int) 
 		if value.Min != value.Max || value.Min < -state.StackBytes || value.Max+int64(size) > 0 {
 			return deny("R007", "helper argument points outside the initialized stack range")
 		}
+		c.recordStack(&machine, value.Frame, value.Min)
 		for from := 0; from < size; {
 			offset := int(value.Min) + from
 			width := min(size-from, 8-((state.StackBytes+offset)%8))
-			contents, initialized, pointerBytes := machine.ReadStack(offset, width)
+			contents, initialized, pointerBytes := machine.ReadStackAt(value.Frame, offset, width)
 			if !initialized {
 				return deny("R007", "helper reads uninitialized stack bytes")
 			}
@@ -113,6 +111,10 @@ func (c checker) helperMemory(machine state.Machine, value state.Reg, size int) 
 	case state.Packet:
 		if value.Min < 0 || value.Max+int64(size) > machine.PacketSafe {
 			return deny("R007", "helper argument exceeds the checked packet range")
+		}
+	case state.Memory:
+		if value.Min < 0 || value.Max+int64(size) > int64(value.Size) {
+			return deny("R007", "helper argument exceeds the readable buffer bounds")
 		}
 	default:
 		return deny("R007", "helper expects a readable buffer but the argument contains %s", value)

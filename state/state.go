@@ -24,9 +24,11 @@ const (
 	MapValueOrNull
 	Packet
 	PacketEnd
+	Memory
+	MemoryOrNull
 )
 
-var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end"}
+var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end", "mem", "mem_or_null"}
 
 type Reg struct {
 	Kind     Kind
@@ -34,6 +36,9 @@ type Reg struct {
 	Min, Max int64
 	MapName  string
 	ID       uint64
+	Frame    int
+	Size     int
+	ReadOnly bool
 }
 
 func Value(s domain.Scalar) Reg { return Reg{Kind: Scalar, Scalar: s} }
@@ -57,7 +62,8 @@ func (reg Reg) String() string {
 }
 
 func (reg Reg) Contains(other Reg) bool {
-	if reg.Kind != other.Kind || reg.ID != other.ID || reg.MapName != other.MapName {
+	if reg.Kind != other.Kind || reg.ID != other.ID || reg.MapName != other.MapName ||
+		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly {
 		return false
 	}
 	if reg.Kind == Scalar {
@@ -78,6 +84,10 @@ type Machine struct {
 	PacketSafe    int64
 	NextPointerID uint64
 	stack         *[StackBytes / 8]slot
+	caller        *Machine
+	frame         int
+	function      int
+	resume        int
 }
 
 func Initial() Machine {
@@ -87,14 +97,56 @@ func Initial() Machine {
 	return m
 }
 
+func Subprogram(function int, arguments [5]Reg) Machine {
+	m := Initial()
+	m.function = function
+	copy(m.Registers[asm.R1:asm.R6], arguments[:])
+	for _, arg := range arguments {
+		m.NextPointerID = max(m.NextPointerID, arg.ID)
+	}
+	return m
+}
+
+func (m Machine) Frame() int { return m.frame }
+
+func (m Machine) FunctionAt(frame int) int {
+	for m.frame > frame {
+		m = *m.caller
+	}
+	return m.function
+}
+
+func (m Machine) Enter(function, resume int) Machine {
+	callee := Machine{caller: &m, frame: m.frame + 1, function: function, resume: resume,
+		PacketSafe: m.PacketSafe, NextPointerID: m.NextPointerID}
+	copy(callee.Registers[asm.R1:asm.R6], m.Registers[asm.R1:asm.R6])
+	callee.Registers[asm.R10] = Reg{Kind: Stack, Frame: callee.frame}
+	return callee
+}
+
+func (m *Machine) SetReturn(value Reg) {
+	clear(m.Registers[asm.R1:asm.R6])
+	m.Registers[asm.R0] = value
+}
+
+func (m Machine) Return(value Reg) (Machine, int) {
+	caller := *m.caller
+	caller.PacketSafe, caller.NextPointerID = m.PacketSafe, m.NextPointerID
+	caller.SetReturn(value)
+	return caller, m.resume
+}
+
 func (m Machine) Contains(other Machine) bool {
-	if m.PacketSafe > other.PacketSafe {
+	if m.PacketSafe > other.PacketSafe || m.frame != other.frame || m.function != other.function || m.resume != other.resume {
 		return false
 	}
 	for index, reg := range m.Registers {
 		if !reg.Contains(other.Registers[index]) {
 			return false
 		}
+	}
+	if m.caller != other.caller && !m.caller.Contains(*other.caller) {
+		return false
 	}
 	if m.stack == other.stack {
 		return true
@@ -154,6 +206,25 @@ func (m Machine) ReadStack(offset, size int) (Reg, bool, bool) {
 	return MemoryScalar(size), true, pointerBytes
 }
 
+func (m Machine) ReadStackAt(frame, offset, size int) (Reg, bool, bool) {
+	for m.frame > frame {
+		m = *m.caller
+	}
+	return m.ReadStack(offset, size)
+}
+
+func (m *Machine) WriteStackAt(frame, offset, size int, reg Reg) bool {
+	if m.frame == frame {
+		return m.WriteStack(offset, size, reg)
+	}
+	caller := *m.caller
+	if !caller.WriteStackAt(frame, offset, size, reg) {
+		return false
+	}
+	m.caller = &caller
+	return true
+}
+
 // WriteStack returns false when a write would partially overwrite a pointer spill.
 func (m *Machine) WriteStack(offset, size int, reg Reg) bool {
 	start := StackBytes + offset
@@ -193,9 +264,11 @@ func (m *Machine) WriteStack(offset, size int, reg Reg) bool {
 
 func (m *Machine) RefineNull(id uint64, isNull bool) {
 	refine := func(reg *Reg) {
-		if reg.Kind == MapValueOrNull && reg.ID == id {
+		if nullable(*reg, id) {
 			if isNull {
 				*reg = Reg{Kind: Null}
+			} else if reg.Kind == MemoryOrNull {
+				reg.Kind = Memory
 			} else {
 				reg.Kind = MapValue
 			}
@@ -206,7 +279,7 @@ func (m *Machine) RefineNull(id uint64, isNull bool) {
 	}
 	if m.stack != nil {
 		for _, entry := range m.stack {
-			if entry.spilled && entry.reg.Kind == MapValueOrNull && entry.reg.ID == id {
+			if entry.spilled && nullable(entry.reg, id) {
 				m.cloneStack()
 				for index := range m.stack {
 					if m.stack[index].spilled {
@@ -217,6 +290,15 @@ func (m *Machine) RefineNull(id uint64, isNull bool) {
 			}
 		}
 	}
+	if m.caller != nil {
+		caller := *m.caller
+		caller.RefineNull(id, isNull)
+		m.caller = &caller
+	}
+}
+
+func nullable(reg Reg, id uint64) bool {
+	return reg.ID == id && (reg.Kind == MapValueOrNull || reg.Kind == MemoryOrNull)
 }
 
 func MemoryScalar(size int) Reg {

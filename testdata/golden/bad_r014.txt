@@ -1,0 +1,2 @@
+REJECT R014
+global function expect_scalar expects scalar [0,18446744073709551615] in R1, got ctx

@@ -16,11 +16,25 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		if inst.Dst != 0 || inst.Src != 0 || inst.Offset != 0 || inst.Constant != 0 {
 			return nil, "", deny("R010", "exit uses reserved instruction fields")
 		}
+		if machine.Frame() != 0 {
+			value, fault := read(machine, asm.R0)
+			if fault != nil {
+				return nil, "", fault
+			}
+			if value.Kind == state.Stack {
+				return nil, "", deny("R012", "a subprogram cannot return a stack pointer to the caller")
+			}
+			caller, resume := machine.Return(value)
+			return []work{{index: resume, machine: caller}}, "return to caller", nil
+		}
 		if _, numeric := machine.Registers[asm.R0].Number(); !numeric {
 			return nil, "", deny("R011", "R0 must contain a scalar return value at exit")
 		}
 		return nil, "", nil
 	case asm.Call:
+		if node.CallTarget >= 0 {
+			return c.subprogram(node, machine)
+		}
 		effect, fault := c.call(inst, &machine)
 		return []work{{index: node.Next, machine: machine}}, effect, fault
 	case asm.Ja:
@@ -126,11 +140,11 @@ func comparePointers(machine *state.Machine, left, right state.Reg, op asm.JumpO
 	}
 	if number, ok := right.Number(); ok && number.UMax == 0 && (op == asm.JEq || op == asm.JNE) {
 		isNull := taken == (op == asm.JEq)
-		if left.Kind == state.MapValueOrNull {
+		if left.Kind == state.MapValueOrNull || left.Kind == state.MemoryOrNull {
 			machine.RefineNull(left.ID, isNull)
 			return true, nil
 		}
-		if left.Kind == state.MapValue || left.Kind == state.Map {
+		if left.Kind == state.MapValue || left.Kind == state.Map || left.Kind == state.Memory {
 			return !isNull, nil
 		}
 	}

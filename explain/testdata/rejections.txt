@@ -46,3 +46,11 @@ sample: REJECT (R012) at instruction 3 — Pointer exposure
   insn 3: sample instruction  rejected
   kernel-style message: leaks addr into memory
   path: 0 -> 3
+sample: REJECT (R013) at instruction 3 — Invalid BPF call depth or combined stack
+  insn 3: sample instruction  rejected
+  kernel-style message: call stack too deep or combined stack size too large
+  path: 0 -> 3
+sample: REJECT (R014) at instruction 3 — Invalid BTF subprogram argument
+  insn 3: sample instruction  rejected
+  kernel-style message: subprogram argument type does not match BTF
+  path: 0 -> 3
