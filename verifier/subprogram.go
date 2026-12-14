@@ -14,13 +14,17 @@ import (
 const maxFrames = 8
 
 type callSummary struct {
-	height, stack int
+	height, stack, beforeTail int
 }
 
 func (c checker) callLimits() (int, *failure) {
 	calls := make(map[int][]int)
+	tail := make(map[int]bool)
 	for index, node := range c.graph.Nodes {
-		if node.CallTarget >= 0 {
+		if node.Instruction.IsBuiltinCall() && asm.BuiltinFunc(node.Instruction.Constant) == asm.FnTailCall {
+			tail[node.Function] = true
+		}
+		if node.CallTarget >= 0 || node.FunctionAddress >= 0 {
 			if c.options.Unprivileged {
 				return index, deny("R013", "BPF subprogram calls require BPF loading privileges")
 			}
@@ -43,14 +47,24 @@ func (c checker) callLimits() (int, *failure) {
 		active[entry] = true
 		const granularity = 32
 		own := (max(c.stackUsed[entry], 1) + granularity - 1) / granularity * granularity
-		summary := callSummary{height: 1, stack: own}
+		summary := callSummary{height: 1, stack: own, beforeTail: -1}
+		if tail[entry] {
+			summary.beforeTail = 0
+		}
 		for _, index := range calls[entry] {
-			child, at, fault := visit(c.graph.Nodes[index].CallTarget, depth+1)
+			node := c.graph.Nodes[index]
+			child, at, fault := visit(max(node.CallTarget, node.FunctionAddress), depth+1)
 			if fault != nil {
 				return callSummary{}, at, fault
 			}
 			summary.height = max(summary.height, 1+child.height)
 			summary.stack = max(summary.stack, own+child.stack)
+			if child.beforeTail >= 0 {
+				summary.beforeTail = max(summary.beforeTail, own+child.beforeTail)
+				if summary.beforeTail >= 256 {
+					return callSummary{}, index, deny("R013", "tail call has %d bytes of stack in earlier frames", summary.beforeTail)
+				}
+			}
 			if summary.height > maxFrames {
 				return callSummary{}, index, deny("R013", "BPF calls exceed %d frames", maxFrames)
 			}

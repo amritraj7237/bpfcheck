@@ -10,14 +10,15 @@ import (
 const SlotSize = 8
 
 type Node struct {
-	Instruction asm.Instruction
-	PC          int
-	Next        int
-	Target      int
-	CallTarget  int
-	Function    int
-	Incoming    int
-	LoopHeader  bool
+	Instruction     asm.Instruction
+	PC              int
+	Next            int
+	Target          int
+	CallTarget      int
+	FunctionAddress int
+	Function        int
+	Incoming        int
+	LoopHeader      bool
 }
 
 type Block struct {
@@ -49,7 +50,7 @@ func Build(instructions asm.Instructions) (Graph, *Issue) {
 		if symbol := inst.Symbol(); symbol != "" {
 			bySymbol[symbol] = index
 		}
-		graph.Nodes[index] = Node{Instruction: inst, PC: pc, Next: -1, Target: -1, CallTarget: -1}
+		graph.Nodes[index] = Node{Instruction: inst, PC: pc, Next: -1, Target: -1, CallTarget: -1, FunctionAddress: -1}
 		pc += int(inst.Size() / SlotSize)
 	}
 	var invalid *Issue
@@ -66,8 +67,8 @@ func Build(instructions asm.Instructions) (Graph, *Issue) {
 			node.Next = index + 1
 			graph.Nodes[index+1].Incoming++
 		}
-		if inst.IsFunctionCall() {
-			target, ok := byPC[nextPC+int(inst.Constant)]
+		if inst.IsFunctionReference() {
+			target, ok := byPC[node.PC+1+int(inst.Constant)]
 			reference := inst.Reference()
 			if reference != "" {
 				target, ok = bySymbol[reference]
@@ -81,7 +82,11 @@ func Build(instructions asm.Instructions) (Graph, *Issue) {
 					}
 				}
 			} else {
-				node.CallTarget = target
+				if inst.IsFunctionCall() {
+					node.CallTarget = target
+				} else {
+					node.FunctionAddress = target
+				}
 				entries[target], leaders[target] = true, true
 				graph.Nodes[target].Incoming++
 			}
@@ -171,7 +176,7 @@ func (graph Graph) parents() []int {
 		index := queue[0]
 		queue = queue[1:]
 		node := graph.Nodes[index]
-		for _, edge := range [3]int{node.Next, node.Target, node.CallTarget} {
+		for _, edge := range [4]int{node.Next, node.Target, node.CallTarget, node.FunctionAddress} {
 			if edge >= 0 && parents[edge] == -2 {
 				parents[edge] = index
 				queue = append(queue, edge)

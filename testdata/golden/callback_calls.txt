@@ -1,0 +1,5 @@
+bad_callback_return: REJECT R011
+good_callback_loop: ACCEPT
+good_callback_map: ACCEPT
+good_callback_ring: ACCEPT
+good_callback_timer: ACCEPT

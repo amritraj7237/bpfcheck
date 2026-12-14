@@ -25,6 +25,9 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 			if value.Kind == state.Stack {
 				return nil, "", deny("R012", "a subprogram cannot return a stack pointer to the caller")
 			}
+			if machine.Callback.Helper != 0 {
+				return c.callbackReturn(node.Function, machine, value)
+			}
 			caller, resume := machine.Return(value)
 			return []work{{index: resume, machine: caller}}, "return to caller", nil
 		}
@@ -42,12 +45,22 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		}
 		return nil, "", nil
 	case asm.Call:
+		if inst.OpCode.Source() == asm.RegSource {
+			return nil, "", unsupported("register-indirect callx is outside the selected Linux profiles")
+		}
 		if node.CallTarget >= 0 {
 			return c.subprogram(node, machine)
 		}
 		if inst.IsKfuncCall() {
 			fault := callKfunc(c.kfuncs[node.PC], &machine)
 			return []work{{index: node.Next, machine: machine}}, "call " + c.kfuncs[node.PC].name, fault
+		}
+		if inst.IsBuiltinCall() {
+			helper := asm.BuiltinFunc(inst.Constant)
+			switch helper {
+			case asm.FnLoop, asm.FnForEachMapElem, asm.FnTimerSetCallback, asm.FnFindVma, asm.FnUserRingbufDrain:
+				return c.callback(node, machine, helper)
+			}
 		}
 		effect, fault := c.call(inst, &machine)
 		return []work{{index: node.Next, machine: machine}}, effect, fault

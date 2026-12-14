@@ -29,9 +29,10 @@ const (
 	MemoryOrNull
 	KernelObject
 	KernelObjectOrNull
+	FunctionPointer
 )
 
-var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end", "mem", "mem_or_null", "kernel_object", "kernel_object_or_null"}
+var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end", "mem", "mem_or_null", "kernel_object", "kernel_object_or_null", "function"}
 
 type Reg struct {
 	Kind     Kind
@@ -43,6 +44,7 @@ type Reg struct {
 	Size     int
 	ReadOnly bool
 	BTFName  string
+	Target   int
 }
 
 func Value(s domain.Scalar) Reg { return Reg{Kind: Scalar, Scalar: s} }
@@ -70,7 +72,7 @@ func (reg Reg) String() string {
 
 func (reg Reg) Contains(other Reg) bool {
 	if reg.Kind != other.Kind || reg.ID != other.ID || reg.MapName != other.MapName ||
-		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly || reg.BTFName != other.BTFName {
+		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly || reg.BTFName != other.BTFName || reg.Target != other.Target {
 		return false
 	}
 	if reg.Kind == Scalar {
@@ -96,6 +98,14 @@ type Machine struct {
 	frame         int
 	function      int
 	resume        int
+	Callback      Callback
+}
+
+type Callback struct {
+	Helper    asm.BuiltinFunc
+	Arguments [5]Reg
+	Remaining int
+	MaxReturn uint64
 }
 
 func Initial() Machine {
@@ -116,6 +126,19 @@ func Subprogram(function int, arguments [5]Reg) Machine {
 }
 
 func (m Machine) Frame() int { return m.frame }
+
+func (m Machine) CallbackKeepsReferences() bool {
+	return m.caller != nil && maps.Equal(m.live, m.caller.live)
+}
+
+func (m Machine) InCallback() bool {
+	for frame := &m; frame != nil; frame = frame.caller {
+		if frame.Callback.Helper != 0 {
+			return true
+		}
+	}
+	return false
+}
 
 func (m Machine) FunctionAt(frame int) int {
 	for m.frame > frame {
@@ -146,7 +169,7 @@ func (m Machine) Return(value Reg) (Machine, int) {
 }
 
 func (m Machine) Contains(other Machine) bool {
-	if m.PacketSafe > other.PacketSafe || m.frame != other.frame || m.function != other.function || m.resume != other.resume {
+	if m.PacketSafe > other.PacketSafe || m.frame != other.frame || m.function != other.function || m.resume != other.resume || m.Callback != other.Callback {
 		return false
 	}
 	for index, reg := range m.Registers {

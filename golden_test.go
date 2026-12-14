@@ -87,7 +87,7 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" {
+			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" || name == "callback_calls" {
 				checkCollectionGolden(t, collection, name)
 				return
 			}
@@ -96,7 +96,7 @@ func TestGolden(t *testing.T) {
 				t.Fatalf("program %q is missing from %s", name, object)
 			}
 			// Direct subprogram calls require BPF loading privileges on Linux.
-			unprivileged := !slices.ContainsFunc(program.Instructions, func(inst asm.Instruction) bool { return inst.IsFunctionCall() })
+			unprivileged := !slices.ContainsFunc(program.Instructions, func(inst asm.Instruction) bool { return inst.IsFunctionReference() })
 			result := verifier.Check(name, program, collection.Maps, verifier.Options{Trace: true, Unprivileged: unprivileged})
 			var output strings.Builder
 			fmt.Fprint(&output, result.Verdict)

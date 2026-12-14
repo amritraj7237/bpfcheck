@@ -104,11 +104,11 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 		}
 	}
 	if helper == asm.FnTailCall {
+		if machine.InCallback() {
+			return "", unsupported("tail calls from callback frames are outside the modeled call graph")
+		}
 		if reference := machine.FirstReference(); reference != "" {
 			return "", deny("R015", "tail call leaves an unreleased %s reference", reference)
-		}
-		if machine.FunctionAt(machine.Frame()) != 0 {
-			return "", unsupported("tail calls from subprograms require additional stack accounting")
 		}
 	}
 	if helper == asm.FnRingbufSubmit || helper == asm.FnRingbufDiscard {

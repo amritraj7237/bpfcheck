@@ -134,11 +134,6 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 	if len(program.Instructions) > MaxInstructions {
 		return c.finish(result, unsupported("object exceeds the %d-instruction analysis budget", MaxInstructions), nil)
 	}
-	for _, instruction := range program.Instructions {
-		if instruction.IsFunctionReference() && !instruction.IsFunctionCall() {
-			return c.finish(result, unsupported("BPF function addresses and indirect calls are outside the modeled instruction set"), nil)
-		}
-	}
 	graph, issue := cfg.Build(program.Instructions)
 	c.graph = graph
 	if options.Trace {
@@ -207,7 +202,7 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 		item := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
 		node := graph.Nodes[item.index]
-		if node.Incoming > 1 || node.LoopHeader {
+		if node.Incoming > 1 || node.LoopHeader || (node.Function == item.index && item.machine.Callback.Helper != 0) {
 			entries := cache[item.index]
 			skip := false
 			for _, entry := range entries {
@@ -329,7 +324,12 @@ func (c checker) step(node cfg.Node, machine state.Machine) ([]work, string, *fa
 	case asm.ALUClass, asm.ALU64Class:
 		fault = c.alu(inst, &machine)
 	case asm.LdClass:
-		fault = c.load(inst, &machine)
+		if node.FunctionAddress >= 0 {
+			fault = writable(inst.Dst)
+			machine.Registers[inst.Dst] = state.Reg{Kind: state.FunctionPointer, Frame: machine.Frame(), Target: node.FunctionAddress}
+		} else {
+			fault = c.load(inst, &machine)
+		}
 	case asm.LdXClass, asm.StXClass, asm.StClass:
 		fault = c.memory(inst, &machine)
 	default:

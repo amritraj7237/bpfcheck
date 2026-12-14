@@ -11,6 +11,27 @@ import (
 	"github.com/cilium/ebpf/btf"
 )
 
+func TestTailCallsAccountForEarlierFrames(t *testing.T) {
+	for _, test := range []struct {
+		depth int16
+		rule  string
+	}{{depth: 224}, {depth: 256, rule: "R013"}} {
+		program := &ebpf.ProgramSpec{Type: ebpf.XDP, Instructions: asm.Instructions{
+			asm.Mov.Imm(asm.R0, 0),
+			asm.StoreMem(asm.R10, -test.depth, asm.R0, asm.DWord),
+			asm.Call.Label("callee"), asm.Return(),
+			asm.LoadMapPtr(asm.R2, 0).WithReference("dispatch").WithSymbol("callee"),
+			asm.Mov.Imm(asm.R3, 0), asm.FnTailCall.Call(),
+			asm.Mov.Imm(asm.R0, 2), asm.Return(),
+		}}
+		maps := map[string]*ebpf.MapSpec{"dispatch": {Type: ebpf.ProgramArray, KeySize: 4, ValueSize: 4, MaxEntries: 1}}
+		result := verifier.Check("tail_from_subprogram", program, maps, verifier.Options{})
+		if result.Rule != test.rule || (test.rule == "" && result.Verdict != verifier.Accept) {
+			t.Fatalf("depth %d: expected rule %q, got %+v", test.depth, test.rule, result)
+		}
+	}
+}
+
 func TestSubprogramCarriesCallerStackAndPreservesRegisters(t *testing.T) {
 	program := &ebpf.ProgramSpec{Type: ebpf.SocketFilter, Instructions: asm.Instructions{
 		asm.Mov.Imm(asm.R6, 1),
