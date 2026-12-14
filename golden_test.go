@@ -16,6 +16,7 @@ import (
 	"github.com/amritraj7237/bpfcheck/internal/fixtures"
 	"github.com/amritraj7237/bpfcheck/loader"
 	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 )
@@ -86,6 +87,10 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == "helper_calls" {
+				checkHelperGoldens(t, collection)
+				return
+			}
 			program := collection.Programs[name]
 			if program == nil {
 				t.Fatalf("program %q is missing from %s", name, object)
@@ -113,6 +118,32 @@ func TestGolden(t *testing.T) {
 				t.Fatalf("got:\n%swant:\n%s\nresult: %+v", output.String(), want, result)
 			}
 		})
+	}
+}
+
+func checkHelperGoldens(t *testing.T, collection *ebpf.CollectionSpec) {
+	t.Helper()
+	var output strings.Builder
+	for _, name := range loader.Names(collection, "") {
+		result := verifier.Check(name, collection.Programs[name], collection.Maps, verifier.Options{})
+		fmt.Fprintf(&output, "%s: %s", name, result.Verdict)
+		if result.Rule != "" {
+			fmt.Fprintf(&output, " %s", result.Rule)
+		}
+		output.WriteByte('\n')
+	}
+	path := "testdata/golden/helper_calls.txt"
+	if *updateGolden {
+		if err := os.WriteFile(path, []byte(output.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expected, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.ReplaceAll(string(expected), "\r\n", "\n"); output.String() != want {
+		t.Fatalf("got:\n%swant:\n%s", output.String(), want)
 	}
 }
 

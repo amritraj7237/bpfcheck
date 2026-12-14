@@ -2,6 +2,7 @@ package verifier
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/amritraj7237/bpfcheck/domain"
 	"github.com/amritraj7237/bpfcheck/helpers"
@@ -41,10 +42,8 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 			if arg.Kind != state.Map || mapSpec == nil {
 				return "", deny("R007", "%s expects a map reference in R%d", helper, reg)
 			}
-			switch mapSpec.Type {
-			case ebpf.Hash, ebpf.Array, ebpf.PerCPUHash, ebpf.PerCPUArray, ebpf.LRUHash, ebpf.LRUCPUHash, ebpf.LPMTrie:
-			default:
-				return "", unsupported("%s is not modeled for map type %s", helper, mapSpec.Type)
+			if fault := helperMap(helper, mapSpec); fault != nil {
+				return "", fault
 			}
 		case helpers.Key, helpers.Value:
 			size := int(mapSpec.KeySize)
@@ -58,6 +57,42 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 			if _, number := arg.Number(); !number {
 				return "", deny("R007", "%s expects a scalar in R%d", helper, reg)
 			}
+		case helpers.Context:
+			if arg.Kind != state.Context || arg.Min != 0 || arg.Max != 0 {
+				return "", deny("R007", "%s expects the unmodified program context in R%d", helper, reg)
+			}
+		case helpers.Length:
+			if _, fault := bufferLength(helper, arg, reg); fault != nil {
+				return "", fault
+			}
+		case helpers.ReadBuffer, helpers.WriteBuffer, helpers.WriteValue:
+			var size int
+			if requirement == helpers.WriteValue {
+				size = int(mapSpec.ValueSize)
+			} else {
+				size, fault = bufferLength(helper, machine.Registers[reg+1], reg+1)
+				if fault != nil {
+					return "", fault
+				}
+			}
+			if size == 0 {
+				return "", unsupported("%s with an empty buffer is outside the modeled helper calls", helper)
+			}
+			if requirement == helpers.ReadBuffer {
+				if arg.Kind == state.Packet {
+					return "", unsupported("%s with a direct packet buffer is outside the modeled helper calls", helper)
+				}
+				fault = c.helperMemory(*machine, arg, size)
+			} else {
+				fault = c.helperWrite(machine, arg, size)
+			}
+			if fault != nil {
+				return "", fault
+			}
+		case helpers.Reservation:
+			if arg.Kind != state.Memory || arg.Min != 0 || arg.Max != 0 || !machine.HasReference(arg.ID) {
+				return "", deny("R007", "%s expects a live, non-NULL ring buffer reservation in R%d", helper, reg)
+			}
 		case helpers.Format:
 			size, initialized := machine.Registers[asm.R2].Number()
 			if !initialized || size.UMin == 0 || size.UMin != size.UMax || size.UMax > state.StackBytes {
@@ -68,16 +103,111 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 			}
 		}
 	}
+	if helper == asm.FnTailCall {
+		if reference := machine.FirstReference(); reference != "" {
+			return "", deny("R015", "tail call leaves an unreleased %s reference", reference)
+		}
+		if machine.FunctionAt(machine.Frame()) != 0 {
+			return "", unsupported("tail calls from subprograms require additional stack accounting")
+		}
+	}
+	if helper == asm.FnRingbufSubmit || helper == asm.FnRingbufDiscard {
+		machine.Release(machine.Registers[asm.R1].ID)
+	}
 	if signature.MapResult {
 		machine.NextPointerID++
 		machine.SetReturn(state.Reg{Kind: state.MapValueOrNull, MapName: mapName, ID: machine.NextPointerID})
 	} else {
-		machine.SetReturn(state.Value(domain.Unknown()))
+		result := state.Value(domain.Unknown())
+		switch signature.Return {
+		case helpers.Unsigned32:
+			if c.options.Profile.ISA4 {
+				result = state.MemoryScalar(4)
+			}
+		case helpers.RingMemory:
+			size, _ := machine.Registers[asm.R2].Number()
+			result = state.Reg{Kind: state.MemoryOrNull, ID: machine.AddReference("ring buffer"), Size: int(size.UMax)}
+		case helpers.Void:
+			result = state.Reg{}
+		}
+		machine.SetReturn(result)
 	}
 	if c.options.Trace {
 		return fmt.Sprintf("R0 = %s; R1–R5 clobbered", machine.Registers[asm.R0]), nil
 	}
 	return "", nil
+}
+
+func helperMap(helper asm.BuiltinFunc, spec *ebpf.MapSpec) *failure {
+	kind := spec.Type
+	var allows bool
+	switch helper {
+	case asm.FnRingbufReserve, asm.FnRingbufOutput:
+		allows = kind == ebpf.RingBuf
+	case asm.FnPerfEventOutput:
+		allows = kind == ebpf.PerfEventArray
+	case asm.FnTailCall:
+		allows = kind == ebpf.ProgramArray
+	case asm.FnMapPushElem, asm.FnMapPopElem, asm.FnMapPeekElem:
+		allows = kind == ebpf.Queue || kind == ebpf.Stack
+		if (helper == asm.FnMapPushElem || helper == asm.FnMapPopElem) && spec.Flags&mapReadOnlyProgram != 0 {
+			return deny("R007", "%s cannot modify a read-only map", helper)
+		}
+		if (helper == asm.FnMapPopElem || helper == asm.FnMapPeekElem) && spec.Flags&mapWriteOnlyProgram != 0 {
+			return deny("R007", "%s cannot read a write-only map", helper)
+		}
+	case asm.FnRedirectMap:
+		allows = kind == ebpf.DevMap || kind == ebpf.DevMapHash || kind == ebpf.CPUMap || kind == ebpf.XSKMap
+	default:
+		switch kind {
+		case ebpf.Hash, ebpf.Array, ebpf.PerCPUHash, ebpf.PerCPUArray, ebpf.LRUHash, ebpf.LRUCPUHash, ebpf.LPMTrie:
+			return nil
+		default:
+			return unsupported("%s is not modeled for map type %s", helper, kind)
+		}
+	}
+	if !allows {
+		return deny("R007", "%s cannot use map type %s", helper, kind)
+	}
+	return nil
+}
+
+func bufferLength(helper asm.BuiltinFunc, length state.Reg, reg asm.Register) (int, *failure) {
+	size, numeric := length.Number()
+	if !numeric || size.UMin > math.MaxInt32 {
+		return 0, deny("R007", "%s requires a valid byte count in R%d", helper, reg)
+	}
+	if size.UMin != size.UMax {
+		return 0, unsupported("%s requires a constant buffer size in the current model", helper)
+	}
+	return int(size.UMax), nil
+}
+
+func (c checker) helperWrite(machine *state.Machine, value state.Reg, size int) *failure {
+	switch value.Kind {
+	case state.Stack:
+		if value.Min != value.Max || value.Min < -state.StackBytes || value.Max+int64(size) > 0 {
+			return deny("R007", "helper destination exceeds the stack bounds")
+		}
+		c.recordStack(machine, value.Frame, value.Min)
+		for offset := int(value.Min); offset < int(value.Min)+size; offset++ {
+			if !machine.WriteStackAt(value.Frame, offset, 1, state.MemoryScalar(1)) {
+				return deny("R012", "helper destination overlaps a spilled pointer")
+			}
+		}
+	case state.MapValue:
+		spec := c.maps[value.MapName]
+		if !mapBounds(spec, value.Min, value.Max, size) || spec.Flags&mapReadOnlyProgram != 0 {
+			return deny("R007", "helper destination exceeds writable map value bounds")
+		}
+	case state.Memory:
+		if value.ReadOnly || value.Min < 0 || value.Max+int64(size) > int64(value.Size) {
+			return deny("R007", "helper destination exceeds writable buffer bounds")
+		}
+	default:
+		return deny("R007", "helper expects a writable buffer but the argument contains %s", value)
+	}
+	return nil
 }
 
 func (c checker) helperMemory(machine state.Machine, value state.Reg, size int) *failure {

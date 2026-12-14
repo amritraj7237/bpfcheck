@@ -54,3 +54,7 @@ sample: REJECT (R014) at instruction 3 — Invalid BTF subprogram argument
   insn 3: sample instruction  rejected
   kernel-style message: subprogram argument type does not match BTF
   path: 0 -> 3
+sample: REJECT (R015) at instruction 3 — Unreleased reference
+  insn 3: sample instruction  rejected
+  kernel-style message: Unreleased reference id
+  path: 0 -> 3

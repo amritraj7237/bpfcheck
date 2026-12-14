@@ -3,6 +3,7 @@ package state
 
 import (
 	"fmt"
+	"maps"
 	"math"
 
 	"github.com/amritraj7237/bpfcheck/domain"
@@ -84,6 +85,7 @@ type Machine struct {
 	PacketSafe    int64
 	NextPointerID uint64
 	stack         *[StackBytes / 8]slot
+	live          map[uint64]string
 	caller        *Machine
 	frame         int
 	function      int
@@ -118,7 +120,7 @@ func (m Machine) FunctionAt(frame int) int {
 
 func (m Machine) Enter(function, resume int) Machine {
 	callee := Machine{caller: &m, frame: m.frame + 1, function: function, resume: resume,
-		PacketSafe: m.PacketSafe, NextPointerID: m.NextPointerID}
+		PacketSafe: m.PacketSafe, NextPointerID: m.NextPointerID, live: m.live}
 	copy(callee.Registers[asm.R1:asm.R6], m.Registers[asm.R1:asm.R6])
 	callee.Registers[asm.R10] = Reg{Kind: Stack, Frame: callee.frame}
 	return callee
@@ -132,6 +134,7 @@ func (m *Machine) SetReturn(value Reg) {
 func (m Machine) Return(value Reg) (Machine, int) {
 	caller := *m.caller
 	caller.PacketSafe, caller.NextPointerID = m.PacketSafe, m.NextPointerID
+	caller.live = m.live
 	caller.SetReturn(value)
 	return caller, m.resume
 }
@@ -144,6 +147,9 @@ func (m Machine) Contains(other Machine) bool {
 		if !reg.Contains(other.Registers[index]) {
 			return false
 		}
+	}
+	if !maps.Equal(m.live, other.live) {
+		return false
 	}
 	if m.caller != other.caller && !m.caller.Contains(*other.caller) {
 		return false
@@ -183,7 +189,7 @@ func (m Machine) ReadStack(offset, size int) (Reg, bool, bool) {
 	if size == 8 && start%8 == 0 {
 		s := m.getSlot(start / 8)
 		if s.spilled {
-			return s.reg, true, false
+			return s.reg, s.reg.Kind != NotInit, s.reg.Kind == NotInit
 		}
 	}
 	zero, initialized, pointerBytes := true, true, false
@@ -263,27 +269,63 @@ func (m *Machine) WriteStack(offset, size int, reg Reg) bool {
 }
 
 func (m *Machine) RefineNull(id uint64, isNull bool) {
-	refine := func(reg *Reg) {
-		if nullable(*reg, id) {
-			if isNull {
-				*reg = Reg{Kind: Null}
-			} else if reg.Kind == MemoryOrNull {
-				reg.Kind = Memory
-			} else {
-				reg.Kind = MapValue
-			}
+	if isNull && m.HasReference(id) {
+		m.live = maps.Clone(m.live)
+		delete(m.live, id)
+	}
+	m.changeAliases(func(reg Reg) bool { return nullable(reg, id) }, func(reg *Reg) {
+		if isNull {
+			*reg = Reg{Kind: Null}
+		} else if reg.Kind == MemoryOrNull {
+			reg.Kind = Memory
+		} else {
+			reg.Kind = MapValue
+		}
+	})
+}
+
+func (m *Machine) AddReference(name string) uint64 {
+	m.NextPointerID++
+	if m.live == nil {
+		m.live = make(map[uint64]string)
+	} else {
+		m.live = maps.Clone(m.live)
+	}
+	m.live[m.NextPointerID] = name
+	return m.NextPointerID
+}
+
+func (m Machine) HasReference(id uint64) bool { return m.live[id] != "" }
+
+func (m Machine) FirstReference() string {
+	var first uint64
+	for id := range m.live {
+		if first == 0 || id < first {
+			first = id
 		}
 	}
+	return m.live[first]
+}
+
+func (m *Machine) Release(id uint64) {
+	m.live = maps.Clone(m.live)
+	delete(m.live, id)
+	m.changeAliases(func(reg Reg) bool { return reg.ID == id }, func(reg *Reg) { *reg = Reg{} })
+}
+
+func (m *Machine) changeAliases(match func(Reg) bool, change func(*Reg)) {
 	for index := range m.Registers {
-		refine(&m.Registers[index])
+		if match(m.Registers[index]) {
+			change(&m.Registers[index])
+		}
 	}
 	if m.stack != nil {
 		for _, entry := range m.stack {
-			if entry.spilled && nullable(entry.reg, id) {
+			if entry.spilled && match(entry.reg) {
 				m.cloneStack()
 				for index := range m.stack {
-					if m.stack[index].spilled {
-						refine(&m.stack[index].reg)
+					if m.stack[index].spilled && match(m.stack[index].reg) {
+						change(&m.stack[index].reg)
 					}
 				}
 				break
@@ -292,7 +334,7 @@ func (m *Machine) RefineNull(id uint64, isNull bool) {
 	}
 	if m.caller != nil {
 		caller := *m.caller
-		caller.RefineNull(id, isNull)
+		caller.changeAliases(match, change)
 		m.caller = &caller
 	}
 }

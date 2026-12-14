@@ -73,6 +73,21 @@ func ContextRead(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool
 }
 
 func HelperAvailable(kind ebpf.ProgramType, helper asm.BuiltinFunc) bool {
-	// The modeled pid/tgid helper is available in tracing and XDP.
-	return helper != asm.FnGetCurrentPidTgid || kind != ebpf.SocketFilter
+	switch helper {
+	case asm.FnGetCurrentPidTgid:
+		return kind != ebpf.SocketFilter
+	case asm.FnProbeReadKernel, asm.FnProbeReadUser, asm.FnProbeReadKernelStr, asm.FnProbeReadUserStr:
+		return kind == ebpf.Kprobe || kind == ebpf.TracePoint || kind == ebpf.RawTracepoint
+	case asm.FnRedirect:
+		return kind == ebpf.XDP || kind == ebpf.SchedCLS
+	case asm.FnRedirectMap:
+		return kind == ebpf.XDP
+	case asm.FnSkbLoadBytes:
+		return kind == ebpf.SocketFilter || kind == ebpf.SchedCLS || kind == ebpf.CGroupSKB
+	case asm.FnPerfEventOutput:
+		return Supported(kind)
+	default:
+		// The remaining modeled helper IDs predate the oldest supported profile.
+		return true
+	}
 }

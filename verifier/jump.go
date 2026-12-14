@@ -27,6 +27,9 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 			caller, resume := machine.Return(value)
 			return []work{{index: resume, machine: caller}}, "return to caller", nil
 		}
+		if reference := machine.FirstReference(); reference != "" {
+			return nil, "", deny("R015", "exit leaves an unreleased %s reference", reference)
+		}
 		if _, numeric := machine.Registers[asm.R0].Number(); !numeric {
 			return nil, "", deny("R011", "R0 must contain a scalar return value at exit")
 		}
