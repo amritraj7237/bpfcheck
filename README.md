@@ -94,6 +94,8 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 
 GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the synthetic suite and at least 30 comparisons at 90% for the fixture suite. A false accept fails the differential test in any corpus.
 
+The case inventory lists checker limitations, kernel load failures, and verdict disagreements with program and section names. [Differential gaps](docs/unsupported-breakdown.md)
+
 The Linux `7.0.0-1018-aws` host used the 6.8 checker profile. The run artifacts include every case, including unsupported and unavailable results. [Validation record](docs/validation.json) · [GitHub Actions run](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
 
 | Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects | Checker unsupported | Kernel unavailable |
