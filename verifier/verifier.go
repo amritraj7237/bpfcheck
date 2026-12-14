@@ -243,7 +243,10 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 				return c.finish(result, deny("R011", "execution reaches the end without an exit instruction"), current)
 			}
 			successor.previous = current
-			successor.backEdge = successor.index <= item.index && successor.machine.Frame() == item.machine.Frame()
+			// Callback helpers can start another invocation after an exit. That
+			// transition is covered by the callback state cache, like a fresh call.
+			successor.backEdge = successor.index <= item.index && successor.machine.Frame() == item.machine.Frame() &&
+				node.Instruction.OpCode.JumpOp() != asm.Exit
 			queue = append(queue, successor)
 		}
 	}
