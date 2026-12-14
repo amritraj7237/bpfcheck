@@ -27,9 +27,11 @@ const (
 	PacketEnd
 	Memory
 	MemoryOrNull
+	KernelObject
+	KernelObjectOrNull
 )
 
-var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end", "mem", "mem_or_null"}
+var kindNames = [...]string{"not_init", "scalar", "null", "ctx", "stack", "map", "map_value", "map_value_or_null", "packet", "packet_end", "mem", "mem_or_null", "kernel_object", "kernel_object_or_null"}
 
 type Reg struct {
 	Kind     Kind
@@ -40,6 +42,7 @@ type Reg struct {
 	Frame    int
 	Size     int
 	ReadOnly bool
+	BTFName  string
 }
 
 func Value(s domain.Scalar) Reg { return Reg{Kind: Scalar, Scalar: s} }
@@ -59,12 +62,15 @@ func (reg Reg) String() string {
 	if reg.MapName != "" {
 		return fmt.Sprintf("%s(%s)+[%d,%d]", kindNames[reg.Kind], reg.MapName, reg.Min, reg.Max)
 	}
+	if reg.BTFName != "" {
+		return fmt.Sprintf("%s(%s)", kindNames[reg.Kind], reg.BTFName)
+	}
 	return kindNames[reg.Kind]
 }
 
 func (reg Reg) Contains(other Reg) bool {
 	if reg.Kind != other.Kind || reg.ID != other.ID || reg.MapName != other.MapName ||
-		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly {
+		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly || reg.BTFName != other.BTFName {
 		return false
 	}
 	if reg.Kind == Scalar {
@@ -276,10 +282,15 @@ func (m *Machine) RefineNull(id uint64, isNull bool) {
 	m.changeAliases(func(reg Reg) bool { return nullable(reg, id) }, func(reg *Reg) {
 		if isNull {
 			*reg = Reg{Kind: Null}
-		} else if reg.Kind == MemoryOrNull {
-			reg.Kind = Memory
 		} else {
-			reg.Kind = MapValue
+			switch reg.Kind {
+			case MemoryOrNull:
+				reg.Kind = Memory
+			case KernelObjectOrNull:
+				reg.Kind = KernelObject
+			case MapValueOrNull:
+				reg.Kind = MapValue
+			}
 		}
 	})
 }
@@ -340,7 +351,7 @@ func (m *Machine) changeAliases(match func(Reg) bool, change func(*Reg)) {
 }
 
 func nullable(reg Reg, id uint64) bool {
-	return reg.ID == id && (reg.Kind == MapValueOrNull || reg.Kind == MemoryOrNull)
+	return reg.ID == id && (reg.Kind == MapValueOrNull || reg.Kind == MemoryOrNull || reg.Kind == KernelObjectOrNull)
 }
 
 func MemoryScalar(size int) Reg {

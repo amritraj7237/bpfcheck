@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/amritraj7237/bpfcheck/cfg"
@@ -16,6 +17,7 @@ import (
 	"github.com/amritraj7237/bpfcheck/progtypes"
 	"github.com/amritraj7237/bpfcheck/verifier"
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 )
 
@@ -29,7 +31,7 @@ func Run(args []string, out, errOut io.Writer) int {
 	disasm := flags.Bool("disasm", false, "print instruction slots, raw bytes and disassembly")
 	graph := flags.Bool("cfg", false, "print basic blocks and their outgoing edges")
 	kernel := flags.String("kernel", "6.8", "kernel profile (5.15, 6.1, 6.8)")
-	btfPath := flags.String("btf", "", "target kernel BTF for CO-RE relocation")
+	btfPath := flags.String("btf", "", "target kernel BTF for CO-RE relocation and kfunc prototypes")
 	privileged := flags.Bool("privileged", false, "model privileged direct stack reads for the chosen kernel profile")
 	unprivileged := flags.Bool("unprivileged", false, "apply stricter pointer exposure checks on helper arguments")
 	flags.Usage = func() {
@@ -80,6 +82,13 @@ func Run(args []string, out, errOut io.Writer) int {
 		if err != nil {
 			return reportError(errOut, fmt.Errorf("target BTF: %w", err))
 		}
+	} else {
+		for _, name := range names {
+			if slices.ContainsFunc(collection.Programs[name].Instructions, func(inst asm.Instruction) bool { return inst.IsKfuncCall() }) {
+				target, _ = btf.LoadSpec("/sys/kernel/btf/vmlinux")
+				break
+			}
+		}
 	}
 	results := make([]verifier.Result, 0, len(names))
 	code := 0
@@ -104,6 +113,7 @@ func Run(args []string, out, errOut io.Writer) int {
 		} else {
 			result = verifier.Check(name, relocated, collection.Maps, verifier.Options{
 				Profile: profile, Privileged: *privileged, Unprivileged: *unprivileged, Trace: *verbose || *sarif,
+				TargetBTF: target, ObjectBTF: collection.Types,
 			})
 		}
 		if result.Verdict != verifier.Accept {

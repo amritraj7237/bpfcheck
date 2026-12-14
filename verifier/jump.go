@@ -45,6 +45,10 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		if node.CallTarget >= 0 {
 			return c.subprogram(node, machine)
 		}
+		if inst.IsKfuncCall() {
+			fault := callKfunc(c.kfuncs[node.PC], &machine)
+			return []work{{index: node.Next, machine: machine}}, "call " + c.kfuncs[node.PC].name, fault
+		}
 		effect, fault := c.call(inst, &machine)
 		return []work{{index: node.Next, machine: machine}}, effect, fault
 	case asm.Ja:
@@ -150,11 +154,11 @@ func comparePointers(machine *state.Machine, left, right state.Reg, op asm.JumpO
 	}
 	if number, ok := right.Number(); ok && number.UMax == 0 && (op == asm.JEq || op == asm.JNE) {
 		isNull := taken == (op == asm.JEq)
-		if left.Kind == state.MapValueOrNull || left.Kind == state.MemoryOrNull {
+		if left.Kind == state.MapValueOrNull || left.Kind == state.MemoryOrNull || left.Kind == state.KernelObjectOrNull {
 			machine.RefineNull(left.ID, isNull)
 			return true, nil
 		}
-		if left.Kind == state.MapValue || left.Kind == state.Map || left.Kind == state.Memory {
+		if left.Kind == state.MapValue || left.Kind == state.Map || left.Kind == state.Memory || left.Kind == state.KernelObject {
 			return !isNull, nil
 		}
 	}

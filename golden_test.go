@@ -87,7 +87,7 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "helper_calls" || name == "program_contexts" {
+			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" {
 				checkCollectionGolden(t, collection, name)
 				return
 			}
@@ -123,9 +123,24 @@ func TestGolden(t *testing.T) {
 
 func checkCollectionGolden(t *testing.T, collection *ebpf.CollectionSpec, fixture string) {
 	t.Helper()
+	options := verifier.Options{ObjectBTF: collection.Types}
+	if fixture == "kfunc_calls" {
+		path := os.Getenv("BPFCHECK_TARGET_BTF")
+		if path == "" {
+			path = "/sys/kernel/btf/vmlinux"
+		}
+		var err error
+		options.TargetBTF, err = btf.LoadSpec(path)
+		if err != nil {
+			if os.Getenv("BPFCHECK_REQUIRE_CLANG") == "1" {
+				t.Fatal(err)
+			}
+			t.Skipf("target BTF is required for the kfunc fixtures: %v", err)
+		}
+	}
 	var output strings.Builder
 	for _, name := range loader.Names(collection, "") {
-		result := verifier.Check(name, collection.Programs[name], collection.Maps, verifier.Options{})
+		result := verifier.Check(name, collection.Programs[name], collection.Maps, options)
 		fmt.Fprintf(&output, "%s: %s", name, result.Verdict)
 		if result.Rule != "" {
 			fmt.Fprintf(&output, " %s", result.Rule)

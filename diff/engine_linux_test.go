@@ -11,6 +11,7 @@ import (
 	"github.com/amritraj7237/bpfcheck/loader"
 	"github.com/amritraj7237/bpfcheck/progtypes"
 	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/rlimit"
 )
 
@@ -33,7 +34,11 @@ func TestKernelAgreement(t *testing.T) {
 		t.Fatalf("requested kernel %s but the guest is running %s", profile.Version, release)
 	}
 	report := Report{Kernel: release, Profile: profile.Version}
-	options := verifier.Options{Profile: profile}
+	target, err := btf.LoadSpec("/sys/kernel/btf/vmlinux")
+	if err != nil {
+		t.Logf("target BTF: %v", err)
+	}
+	options := verifier.Options{Profile: profile, TargetBTF: target}
 	for _, fixture := range SyntheticCorpus() {
 		report.Add(Compare(fixture, options))
 	}
@@ -62,6 +67,11 @@ func TestKernelAgreement(t *testing.T) {
 	for _, row := range report.Observations {
 		if row.KernelVerdict == "UNAVAILABLE" || (row.Checker.Verdict != verifier.Unsupported && row.Checker.Verdict != row.KernelVerdict) {
 			t.Logf("%s/%s: checker=%s %s (%s), kernel=%s: %s", row.Source, row.Name, row.Checker.Verdict, row.Checker.Rule, row.Checker.Reason, row.KernelVerdict, lastLines(row.KernelLog, 5))
+		}
+		if profile.Version == "6.8" && strings.HasPrefix(row.Name, "kfunc_calls.o:") &&
+			(row.Checker.Verdict == verifier.Unsupported || row.KernelVerdict == "UNAVAILABLE" || row.Checker.Verdict != row.KernelVerdict) {
+			t.Errorf("kfunc fixture %s needs matching checker and Linux verdicts: checker=%s (%s), kernel=%s (%s)",
+				row.Name, row.Checker.Verdict, row.Checker.Reason, row.KernelVerdict, lastLines(row.KernelLog, 5))
 		}
 	}
 	if path := os.Getenv("BPFCHECK_DIFF_REPORT"); path != "" {
@@ -120,6 +130,7 @@ func addObject(t *testing.T, report *Report, options verifier.Options, source, p
 				KernelVerdict: "UNAVAILABLE", KernelLog: "target BTF not specified"})
 			continue
 		}
+		options.ObjectBTF = collection.Types
 		report.Add(Compare(Case{Source: source, Name: filepath.Base(path) + ":" + name, Program: program, Maps: collection.Maps}, options))
 	}
 }

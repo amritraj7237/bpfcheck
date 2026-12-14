@@ -26,6 +26,8 @@ type Options struct {
 	Privileged   bool
 	Unprivileged bool
 	Trace        bool
+	TargetBTF    *btf.Spec
+	ObjectBTF    *btf.Spec
 }
 
 type Rule struct {
@@ -110,6 +112,7 @@ type checker struct {
 	lines     []*btf.Line
 	stackUsed []int
 	globals   map[int]globalFunction
+	kfuncs    map[int]kernelFunction
 }
 
 func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec, options Options) Result {
@@ -161,6 +164,19 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 		return c.finish(result, deny("R010", "%s", issue.Reason), nil)
 	}
 	c.stackUsed = make([]int, len(graph.Nodes))
+	for index, node := range graph.Nodes {
+		if !node.Instruction.IsKfuncCall() {
+			continue
+		}
+		function, fault := c.resolveKfunc(node.Instruction)
+		if fault != nil {
+			return c.finish(result, fault, &trace{index: index})
+		}
+		if c.kfuncs == nil {
+			c.kfuncs = make(map[int]kernelFunction)
+		}
+		c.kfuncs[node.PC] = function
+	}
 	if index, fault := c.callLimits(); fault != nil {
 		return c.finish(result, fault, &trace{index: index})
 	}
