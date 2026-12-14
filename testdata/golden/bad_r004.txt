@@ -1,0 +1,2 @@
+REJECT R004
+stack bytes [-8,0) are read before they are initialized

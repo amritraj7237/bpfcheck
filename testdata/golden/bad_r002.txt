@@ -1,0 +1,2 @@
+REJECT R002
+R10 is the read-only frame pointer

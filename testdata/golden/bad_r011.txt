@@ -1,0 +1,2 @@
+REJECT R011
+R0 must contain a scalar return value at exit

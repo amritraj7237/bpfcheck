@@ -1,0 +1,2 @@
+REJECT R007
+FnMapLookupElem expects a map reference in R1

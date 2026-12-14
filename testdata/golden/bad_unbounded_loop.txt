@@ -1,0 +1,2 @@
+REJECT R011
+the backward edge revisits a covered state without proving termination

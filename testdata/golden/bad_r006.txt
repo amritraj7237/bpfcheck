@@ -1,0 +1,2 @@
+REJECT R006
+map "counts" does not allow this 8-byte access at offset [8,8]

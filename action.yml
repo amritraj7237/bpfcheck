@@ -1,0 +1,40 @@
+name: bpfcheck
+description: Check a compiled eBPF ELF object and produce an annotated SARIF report
+inputs:
+  object:
+    description: Path to the compiled eBPF object in the caller workspace
+    required: true
+  kernel:
+    description: Linux verifier profile
+    default: "6.8"
+  fail-on-rejection:
+    description: Fail the step when an object does not pass analysis
+    default: "true"
+outputs:
+  sarif_path:
+    description: Path to the generated SARIF report
+    value: ${{ steps.scan.outputs.sarif_path }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.25.x"
+        cache-dependency-path: ${{ github.action_path }}/go.sum
+    - id: scan
+      shell: bash
+      env:
+        BPFCHECK_OBJECT: ${{ inputs.object }}
+        BPFCHECK_PROFILE: ${{ inputs.kernel }}
+        BPFCHECK_FAIL: ${{ inputs.fail-on-rejection }}
+        BPFCHECK_ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        executable="$RUNNER_TEMP/bpfcheck-$GITHUB_RUN_ID"
+        (cd "$BPFCHECK_ACTION_ROOT" && go build -o "$executable" ./cmd/bpfcheck)
+        output="$GITHUB_WORKSPACE/bpfcheck.sarif"
+        cd "$GITHUB_WORKSPACE"
+        status=0
+        "$executable" -kernel "$BPFCHECK_PROFILE" -sarif -- "$BPFCHECK_OBJECT" > "$output" || status=$?
+        if [ "$status" -eq 2 ]; then exit "$status"; fi
+        printf 'sarif_path=%s\n' "$output" >> "$GITHUB_OUTPUT"
+        if [ "$BPFCHECK_FAIL" = "true" ]; then exit "$status"; fi
