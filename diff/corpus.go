@@ -15,14 +15,14 @@ type Case struct {
 	Maps    map[string]*ebpf.MapSpec
 }
 
-// GeneratedCorpus varies signedness, register values, memory widths and offsets,
+// SyntheticCorpus varies signedness, register values, memory widths and offsets,
 // and branch/loop shapes. It includes passing and failing programs.
-func GeneratedCorpus() []Case {
+func SyntheticCorpus() []Case {
 	var corpus []Case
 	add := func(family string, index int, programType ebpf.ProgramType, code asm.Instructions, maps map[string]*ebpf.MapSpec) {
 		name := fmt.Sprintf("%s_%02d", family, index)
 		corpus = append(corpus, Case{
-			Source: "generated", Name: name, Maps: maps,
+			Source: "synthetic", Name: name, Maps: maps,
 			Program: &ebpf.ProgramSpec{Name: name, Type: programType, License: "Dual BSD/GPL", Instructions: code},
 		})
 	}

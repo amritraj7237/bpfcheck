@@ -39,6 +39,7 @@ bpfcheck -cfg lookup.o
 | `-disasm`, `-cfg` | Inspect the decoded bytecode or its basic blocks. |
 | `-kernel 5.15`, `6.1`, `6.8` | Select the modeled instruction and verifier profile. The default is 6.8. |
 | `-btf PATH` | Supply target kernel BTF for CO-RE relocations, for example `/sys/kernel/btf/vmlinux`. |
+| `-privileged` | Model privileged direct stack reads on the tested Linux 6.1 and 6.8 profiles. Root differential runs select this mode. |
 | `-unprivileged` | Apply stricter pointer exposure checks when a helper reads stack buffers. |
 
 Exit code `0` means every selected program passed the modeled checks. Code `1` means at least one program was rejected or requires unsupported semantics. Code `2` means an input or usage error. The verdict text distinguishes `REJECT` from `UNSUPPORTED`.
@@ -80,27 +81,27 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 
 | Corpus | What is compared |
 | --- | --- |
-| Generated programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
+| Synthetic programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
 | Project fixtures | 32 C programs including a passing and failing example for each rule. |
 | cilium/ebpf | Pinned object files from the upstream module’s test corpus. |
 | libbpf-bootstrap | Pinned upstream examples compiled with Clang. |
 
-GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the generated suite and at least 30 comparisons at 90% for the fixture suite.
+GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the synthetic suite and at least 30 comparisons at 90% for the fixture suite. A false accept fails the differential test in any corpus.
 
 The Linux 7.0 host run with the 6.8 checker profile produced these results. The [validation record](docs/validation.json) also records the guest-kernel evidence.
 
 | Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Generated programs | 144 | 144 | 137 | 95.14% | 0 | 7 |
+| Synthetic programs | 144 | 144 | 137 | 95.14% | 0 | 7 |
 | Project C fixtures | 32 | 32 | 30 | 93.75% | 0 | 2 |
 | cilium/ebpf | 9 | 4 | 4 | 100% | 0 | 0 |
 | libbpf-bootstrap | 2 | 2 | 2 | 100% | 0 | 0 |
 
-The privileged host kernel accepted some uninitialized stack reads that the checker rejects by design. The run artifacts include each disagreement and the reasons for unavailable comparisons.
+The earlier privileged host baseline accepted some direct stack reads that the strict checker rejected. The [privilege comparison](docs/privilege-comparison.md) records those cases. The checker keeps the scalar-return requirement at program exit.
 
 The profiles job boots the pinned kernels in isolated QEMU guests and checks their reported releases before running the same comparison.
 
-| Booted Linux kernel | Generated matches | Generated agreement | C fixture matches | C fixture agreement | False accepts |
+| Booted Linux kernel | Synthetic matches | Synthetic agreement | C fixture matches | C fixture agreement | False accepts |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 5.15.221 | 144/144 | 100% | 31/32 | 96.88% | 0 |
 | 6.1.194 | 137/144 | 95.14% | 30/32 | 93.75% | 0 |

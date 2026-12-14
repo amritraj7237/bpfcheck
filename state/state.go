@@ -134,18 +134,19 @@ func (m Machine) ReadStack(offset, size int) (Reg, bool, bool) {
 			return s.reg, true, false
 		}
 	}
-	zero, pointerBytes := true, false
+	zero, initialized, pointerBytes := true, true, false
 	for index := start; index < start+size; index++ {
 		s := m.getSlot(index / 8)
 		bit := uint8(1 << (index % 8))
-		if s.initialized&bit == 0 {
-			return Reg{}, false, false
-		}
+		initialized = initialized && s.initialized&bit != 0
 		zero = zero && s.zero&bit != 0
 		if s.spilled {
 			_, number := s.reg.Number()
 			pointerBytes = pointerBytes || !number
 		}
+	}
+	if !initialized {
+		return MemoryScalar(size), false, pointerBytes
 	}
 	if zero {
 		return Constant(0), true, pointerBytes

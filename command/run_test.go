@@ -21,6 +21,7 @@ func TestRunModes(t *testing.T) {
 		{"missing program", "was not found", []string{"-prog", "other", object}, 2},
 		{"unknown profile", "unavailable", []string{"-kernel", "4.19", object}, 2},
 		{"conflicting formats", "Usage:", []string{"-json", "-sarif", object}, 2},
+		{"conflicting privileges", "mutually exclusive", []string{"-privileged", "-unprivileged", object}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -10,16 +10,19 @@ import (
 )
 
 type Profile struct {
-	Version string
-	ISA4    bool
+	Version              string
+	ISA4                 bool
+	PrivilegedStackReads bool
 }
 
 func Kernel(version string) (Profile, error) {
 	switch version {
-	case "5.15", "6.1":
+	case "5.15":
 		return Profile{Version: version}, nil
+	case "6.1":
+		return Profile{Version: version, PrivilegedStackReads: true}, nil
 	case "", "6.8":
-		return Profile{Version: "6.8", ISA4: true}, nil
+		return Profile{Version: "6.8", ISA4: true, PrivilegedStackReads: true}, nil
 	default:
 		return Profile{}, fmt.Errorf("kernel profile %q is unavailable (choose 5.15, 6.1 or 6.8)", version)
 	}

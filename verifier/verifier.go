@@ -23,6 +23,7 @@ const (
 
 type Options struct {
 	Profile      progtypes.Profile
+	Privileged   bool
 	Unprivileged bool
 	Trace        bool
 }

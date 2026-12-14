@@ -50,7 +50,7 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		if load {
 			var initialized, pointerBytes bool
 			value, initialized, pointerBytes = machine.ReadStack(int(minimum), size)
-			if !initialized {
+			if !initialized && (!c.options.Privileged || c.options.Unprivileged || !c.options.Profile.PrivilegedStackReads) {
 				return deny("R004", "stack bytes [%d,%d) are read before they are initialized", minimum, minimum+int64(size))
 			}
 			if pointerBytes {

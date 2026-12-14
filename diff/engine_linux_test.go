@@ -34,7 +34,7 @@ func TestKernelAgreement(t *testing.T) {
 	}
 	report := Report{Kernel: release, Profile: profile.Version}
 	options := verifier.Options{Profile: profile}
-	for _, fixture := range GeneratedCorpus() {
+	for _, fixture := range SyntheticCorpus() {
 		report.Add(Compare(fixture, options))
 	}
 	for _, corpus := range []struct{ label, variable string }{
@@ -50,7 +50,7 @@ func TestKernelAgreement(t *testing.T) {
 			addObject(t, &report, options, corpus.label, name)
 		}
 	}
-	for _, source := range []string{"generated", "golden", "cilium/ebpf", "libbpf-bootstrap"} {
+	for _, source := range []string{"synthetic", "golden", "cilium/ebpf", "libbpf-bootstrap"} {
 		summary, exists := report.Sources[source]
 		if !exists {
 			continue
@@ -73,9 +73,14 @@ func TestKernelAgreement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	generated := report.Sources["generated"]
-	if generated.Compared < 100 || generated.Agreement < 95 {
-		t.Errorf("Phase 3 requires at least 100 compared generated programs and at least 95%% agreement; got %d at %.2f%%", generated.Compared, generated.Agreement)
+	for source, summary := range report.Sources {
+		if summary.FalseAccepts != 0 {
+			t.Errorf("%s on %s has %d false accepts", source, release, summary.FalseAccepts)
+		}
+	}
+	synthetic := report.Sources["synthetic"]
+	if synthetic.Compared < 100 || synthetic.Agreement < 95 {
+		t.Errorf("the synthetic corpus requires at least 100 comparisons and 95%% agreement; got %d at %.2f%%", synthetic.Compared, synthetic.Agreement)
 	}
 	if golden, exists := report.Sources["golden"]; exists && (golden.Compared < 30 || golden.Agreement < 90) {
 		t.Errorf("fixture differential target is at least 30 comparisons and 90%% agreement; got %d at %.2f%%", golden.Compared, golden.Agreement)

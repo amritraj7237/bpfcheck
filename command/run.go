@@ -30,6 +30,7 @@ func Run(args []string, out, errOut io.Writer) int {
 	graph := flags.Bool("cfg", false, "print basic blocks and their outgoing edges")
 	kernel := flags.String("kernel", "6.8", "kernel profile (5.15, 6.1, 6.8)")
 	btfPath := flags.String("btf", "", "target kernel BTF for CO-RE relocation")
+	privileged := flags.Bool("privileged", false, "model privileged direct stack reads for the chosen kernel profile")
 	unprivileged := flags.Bool("unprivileged", false, "apply stricter pointer exposure checks on helper arguments")
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: bpfcheck [options] <program.o>")
@@ -53,6 +54,9 @@ func Run(args []string, out, errOut io.Writer) int {
 	if flags.NArg() != 1 || formats > 1 || (*verbose && (*disasm || *graph)) {
 		flags.Usage()
 		return 2
+	}
+	if *privileged && *unprivileged {
+		return reportError(errOut, errors.New("-privileged and -unprivileged are mutually exclusive"))
 	}
 	profile, err := progtypes.Kernel(*kernel)
 	if err != nil {
@@ -99,7 +103,7 @@ func Run(args []string, out, errOut io.Writer) int {
 			result.Verdict, result.Reason = verifier.Unsupported, err.Error()
 		} else {
 			result = verifier.Check(name, relocated, collection.Maps, verifier.Options{
-				Profile: profile, Unprivileged: *unprivileged, Trace: *verbose || *sarif,
+				Profile: profile, Privileged: *privileged, Unprivileged: *unprivileged, Trace: *verbose || *sarif,
 			})
 		}
 		if result.Verdict != verifier.Accept {

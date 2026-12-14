@@ -3,6 +3,7 @@ package diff
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/amritraj7237/bpfcheck/verifier"
@@ -19,15 +20,23 @@ func KernelRelease() (string, error) {
 }
 
 func Compare(c Case, options verifier.Options) Observation {
+	if !options.Unprivileged && os.Geteuid() == 0 {
+		options.Privileged = true
+	}
 	out := Observation{
 		Source: c.Source, Name: c.Name,
 		Checker: verifier.Check(c.Name, c.Program, c.Maps, options),
 	}
-	out.KernelVerdict, out.KernelLog = load(c)
+	out.KernelVerdict, out.KernelLog = load(c, false)
+	if out.KernelVerdict == verifier.Accept && out.Checker.Verdict == verifier.Reject {
+		if verdict, log := load(c, true); verdict == verifier.Accept {
+			out.KernelLog = log
+		}
+	}
 	return out
 }
 
-func load(c Case) (string, string) {
+func load(c Case, logSuccess bool) (string, string) {
 	program := c.Program.Copy()
 	maps := make(map[string]*ebpf.Map)
 	defer func() {
@@ -60,10 +69,14 @@ func load(c Case) (string, string) {
 			return "UNAVAILABLE", err.Error()
 		}
 	}
-	object, err := ebpf.NewProgram(program)
+	var options ebpf.ProgramOptions
+	if logSuccess {
+		options.LogLevel = ebpf.LogLevelBranch
+	}
+	object, err := ebpf.NewProgramWithOptions(program, options)
 	if err == nil {
-		object.Close()
-		return verifier.Accept, ""
+		defer object.Close()
+		return verifier.Accept, object.VerifierLog
 	}
 	var verifierError *ebpf.VerifierError
 	if errors.As(err, &verifierError) && len(verifierError.Log) > 0 {
