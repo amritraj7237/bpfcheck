@@ -25,7 +25,11 @@ func Compare(c Case, options verifier.Options) Observation {
 	}
 	out := Observation{
 		Source: c.Source, Name: c.Name,
-		Checker: verifier.Check(c.Name, c.Program, c.Maps, options),
+	}
+	if c.CheckerError != nil {
+		out.Checker = verifier.Result{Program: c.Name, Verdict: verifier.Unsupported, Reason: c.CheckerError.Error()}
+	} else {
+		out.Checker = verifier.Check(c.Name, c.Program, c.Maps, options)
 	}
 	out.KernelVerdict, out.KernelLog = load(c, false)
 	if out.KernelVerdict == verifier.Accept && out.Checker.Verdict == verifier.Reject {
@@ -37,7 +41,11 @@ func Compare(c Case, options verifier.Options) Observation {
 }
 
 func load(c Case, logSuccess bool) (string, string) {
-	program := c.Program.Copy()
+	input := c.KernelProgram
+	if input == nil {
+		input = c.Program
+	}
+	program := input.Copy()
 	maps := make(map[string]*ebpf.Map)
 	defer func() {
 		for _, m := range maps {

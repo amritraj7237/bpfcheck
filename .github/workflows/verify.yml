@@ -86,6 +86,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: |
           bash scripts/compile-fixtures.sh
+          bash scripts/upstream-fixtures.sh
           bash scripts/test-kernel-profile.sh "$PROFILE" "$IMAGE"
       - uses: actions/upload-artifact@v4
         if: always()

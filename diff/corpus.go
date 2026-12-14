@@ -9,10 +9,12 @@ import (
 )
 
 type Case struct {
-	Source  string
-	Name    string
-	Program *ebpf.ProgramSpec
-	Maps    map[string]*ebpf.MapSpec
+	Source        string
+	Name          string
+	Program       *ebpf.ProgramSpec
+	KernelProgram *ebpf.ProgramSpec
+	Maps          map[string]*ebpf.MapSpec
+	CheckerError  error
 }
 
 // SyntheticCorpus varies signedness, register values, memory widths and offsets,
