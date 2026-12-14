@@ -80,10 +80,10 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 
 | Corpus | What is compared |
 | --- | --- |
-| Generated programs | 120 labeled socket filter and XDP cases across arithmetic, stack, branches, loops, packets and maps. |
+| Generated programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
 | Project fixtures | 32 C programs including a passing and failing example for each rule. |
 | cilium/ebpf | Pinned object files from the upstream module’s test corpus. |
-| libbpf-bootstrap | Pinned upstream example compiled with Clang. |
+| libbpf-bootstrap | Pinned upstream examples compiled with Clang. |
 
 GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the generated suite and at least 30 comparisons at 90% for the fixture suite.
 

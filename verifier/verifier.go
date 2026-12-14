@@ -102,6 +102,7 @@ type checker struct {
 	options   Options
 	graph     cfg.Graph
 	processed int
+	lines     []*btf.Line
 }
 
 func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec, options Options) Result {
@@ -126,8 +127,27 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 	}
 	graph, issue := cfg.Build(program.Instructions)
 	c.graph = graph
+	if options.Trace {
+		c.lines = make([]*btf.Line, len(program.Instructions))
+		var previous *btf.Line
+		for index, instruction := range program.Instructions {
+			if line, ok := instruction.Source().(*btf.Line); ok && line != nil && line.LineNumber() != 0 {
+				previous = line
+			}
+			c.lines[index] = previous
+		}
+	}
 	if issue != nil {
 		result.PC, result.Path = &issue.PC, issue.Path
+		if options.Trace && len(issue.Path) != 0 {
+			byPC := make(map[int]int, len(graph.Nodes))
+			for index, node := range graph.Nodes {
+				byPC[node.PC] = index
+			}
+			for _, pc := range issue.Path {
+				result.Trace = append(result.Trace, c.traceStep(byPC[pc], ""))
+			}
+		}
 		return c.finish(result, deny("R010", "%s", issue.Reason), nil)
 	}
 	queue := []work{{index: 0, machine: state.Initial()}}
@@ -223,16 +243,23 @@ func (c checker) finish(result Result, fault *failure, last *trace) Result {
 		node := c.graph.Nodes[point.index]
 		result.Path = append(result.Path, node.PC)
 		if c.options.Trace {
-			step := TraceStep{PC: node.PC, Text: fmt.Sprint(node.Instruction), Effect: point.effect}
-			if line, ok := node.Instruction.Source().(*btf.Line); ok && line != nil {
-				step.File, step.Line = line.FileName(), line.LineNumber()
-			}
-			result.Trace = append(result.Trace, step)
+			result.Trace = append(result.Trace, c.traceStep(point.index, point.effect))
 		}
 	}
-	slices.Reverse(result.Path)
-	slices.Reverse(result.Trace)
+	if last != nil {
+		slices.Reverse(result.Path)
+		slices.Reverse(result.Trace)
+	}
 	return result
+}
+
+func (c checker) traceStep(index int, effect string) TraceStep {
+	node := c.graph.Nodes[index]
+	step := TraceStep{PC: node.PC, Text: fmt.Sprint(node.Instruction), Effect: effect}
+	if line := c.lines[index]; line != nil {
+		step.File, step.Line = line.FileName(), line.LineNumber()
+	}
+	return step
 }
 
 func (c checker) step(node cfg.Node, machine state.Machine) ([]work, string, *failure) {

@@ -42,7 +42,8 @@ func GeneratedCorpus() []Case {
 			readAt -= 16
 		}
 		add("stack", index, ebpf.SocketFilter, asm.Instructions{
-			asm.StoreImm(asm.R10, offset, int64(number), width),
+			asm.Mov.Imm(asm.R3, number),
+			asm.StoreMem(asm.R10, offset, asm.R3, width),
 			asm.LoadMem(asm.R0, asm.R10, readAt, width), asm.Return(),
 		}, nil)
 
@@ -91,6 +92,27 @@ func GeneratedCorpus() []Case {
 			{OpCode: asm.JEq.Op(asm.ImmSource), Dst: asm.R0, Offset: 1},
 			asm.LoadMem(asm.R0, asm.R0, mapOffset, asm.Word), asm.Return(),
 		}, map[string]*ebpf.MapSpec{"counts": {Name: "counts", Type: ebpf.Array, KeySize: 4, ValueSize: 8, MaxEntries: 8}})
+	}
+	for index := 0; index < 12; index++ {
+		mask := int64(1 << (index % 8))
+		onFalse := asm.Mov.Imm(asm.R0, 0)
+		if index%3 == 0 {
+			onFalse = asm.Mov.Reg(asm.R0, asm.R8)
+		}
+		add("bit_branch", index, ebpf.SocketFilter, asm.Instructions{
+			asm.LoadMem(asm.R2, asm.R1, 0, asm.Word), asm.And.Imm(asm.R2, 255),
+			{OpCode: asm.JSet.Op(asm.ImmSource), Dst: asm.R2, Constant: mask, Offset: 2},
+			onFalse, asm.Return(), asm.Mov.Imm(asm.R0, 1), asm.Return(),
+		}, nil)
+		helper := asm.FnKtimeGetNs
+		if index%2 == 0 {
+			helper = asm.FnGetCurrentPidTgid
+		}
+		code := asm.Instructions{helper.Call(), asm.Mov.Imm(asm.R0, 0), asm.Return()}
+		if index%4 == 0 {
+			code = asm.Instructions{asm.Mov.Imm(asm.R1, int32(index)), asm.Mov.Imm(asm.R2, 0), asm.FnMapLookupElem.Call(), asm.Return()}
+		}
+		add("helpers", index, ebpf.Kprobe, code, nil)
 	}
 	return corpus
 }
