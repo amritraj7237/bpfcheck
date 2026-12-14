@@ -48,6 +48,7 @@ var Rules = []Rule{
 	{"R013", "Invalid BPF call depth or combined stack", "call stack too deep or combined stack size too large"},
 	{"R014", "Invalid BTF subprogram argument", "subprogram argument type does not match BTF"},
 	{"R015", "Unreleased reference", "Unreleased reference id"},
+	{"R016", "Invalid program context access", "invalid bpf_context access"},
 }
 
 type TraceStep struct {

@@ -93,12 +93,20 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 			return deny("R012", "storing R%d would expose a pointer in map %q", inst.Src, base.MapName)
 		}
 	case state.Context:
-		var ok bool
-		if load && minimum == maximum {
-			value, ok = progtypes.ContextRead(c.program.Type, minimum, size)
-		}
-		if !ok {
+		if minimum != maximum {
 			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+		}
+		contextValue, access := c.options.Profile.ContextAccess(c.program.Type, minimum, size, !load, c.options.Unprivileged)
+		switch access {
+		case progtypes.Invalid:
+			return deny("R016", "%s context does not allow a %d-byte access at offset %d", c.program.Type, size, minimum)
+		case progtypes.Unmodeled:
+			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+		}
+		if load {
+			value = contextValue
+		} else if _, numeric := value.Number(); !numeric {
+			return deny("R012", "a context store must use a scalar value")
 		}
 	case state.Packet, state.PacketEnd:
 		if base.Kind != state.Packet || minimum < 0 || maximum+int64(size) > machine.PacketSafe {
@@ -106,6 +114,8 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		}
 		if load {
 			value = state.MemoryScalar(size)
+		} else if c.program.Type == ebpf.CGroupSKB {
+			return deny("R009", "cgroup socket buffer programs cannot write packet bytes directly")
 		} else if _, numeric := value.Number(); !numeric {
 			return deny("R012", "storing R%d would expose a pointer in the packet", inst.Src)
 		}

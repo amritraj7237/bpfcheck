@@ -87,8 +87,8 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "helper_calls" {
-				checkHelperGoldens(t, collection)
+			if name == "helper_calls" || name == "program_contexts" {
+				checkCollectionGolden(t, collection, name)
 				return
 			}
 			program := collection.Programs[name]
@@ -121,7 +121,7 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-func checkHelperGoldens(t *testing.T, collection *ebpf.CollectionSpec) {
+func checkCollectionGolden(t *testing.T, collection *ebpf.CollectionSpec, fixture string) {
 	t.Helper()
 	var output strings.Builder
 	for _, name := range loader.Names(collection, "") {
@@ -132,7 +132,7 @@ func checkHelperGoldens(t *testing.T, collection *ebpf.CollectionSpec) {
 		}
 		output.WriteByte('\n')
 	}
-	path := "testdata/golden/helper_calls.txt"
+	path := filepath.Join("testdata", "golden", fixture+".txt")
 	if *updateGolden {
 		if err := os.WriteFile(path, []byte(output.String()), 0o644); err != nil {
 			t.Fatal(err)

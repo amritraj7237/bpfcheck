@@ -1,0 +1,14 @@
+bad_cgroup_context: REJECT R016
+bad_cgroup_egress_return: REJECT R011
+bad_cgroup_ingress_return: REJECT R011
+bad_raw_context: REJECT R016
+bad_raw_return: REJECT R011
+bad_tc_context: REJECT R016
+bad_tc_return: REJECT R011
+good_cgroup_context: ACCEPT
+good_cgroup_egress_return: ACCEPT
+good_cgroup_ingress_return: ACCEPT
+good_raw_context: ACCEPT
+good_raw_return: ACCEPT
+good_tc_context: ACCEPT
+good_tc_return: ACCEPT

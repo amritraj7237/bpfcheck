@@ -3,6 +3,7 @@ package verifier
 import (
 	"github.com/amritraj7237/bpfcheck/cfg"
 	"github.com/amritraj7237/bpfcheck/domain"
+	"github.com/amritraj7237/bpfcheck/progtypes"
 	"github.com/amritraj7237/bpfcheck/state"
 	"github.com/cilium/ebpf/asm"
 )
@@ -30,8 +31,14 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		if reference := machine.FirstReference(); reference != "" {
 			return nil, "", deny("R015", "exit leaves an unreleased %s reference", reference)
 		}
-		if _, numeric := machine.Registers[asm.R0].Number(); !numeric {
+		value, numeric := machine.Registers[asm.R0].Number()
+		if !numeric {
 			return nil, "", deny("R011", "R0 must contain a scalar return value at exit")
+		}
+		if node.Function == 0 {
+			if limit, limited := progtypes.ReturnLimit(c.program.Type, c.program.AttachType); limited && (value.SMin < 0 || value.SMax > limit) {
+				return nil, "", deny("R011", "%s requires R0 to be in [0,%d] at exit", c.program.Type, limit)
+			}
 		}
 		return nil, "", nil
 	case asm.Call:

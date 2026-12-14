@@ -58,3 +58,7 @@ sample: REJECT (R015) at instruction 3 — Unreleased reference
   insn 3: sample instruction  rejected
   kernel-style message: Unreleased reference id
   path: 0 -> 3
+sample: REJECT (R016) at instruction 3 — Invalid program context access
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid bpf_context access
+  path: 0 -> 3

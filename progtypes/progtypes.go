@@ -30,14 +30,51 @@ func Kernel(version string) (Profile, error) {
 
 func Supported(kind ebpf.ProgramType) bool {
 	switch kind {
-	case ebpf.SocketFilter, ebpf.XDP, ebpf.Kprobe, ebpf.TracePoint:
+	case ebpf.SocketFilter, ebpf.XDP, ebpf.Kprobe, ebpf.TracePoint, ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
 		return true
 	default:
 		return false
 	}
 }
 
+type Access uint8
+
+const (
+	Invalid Access = iota
+	Modeled
+	Unmodeled
+)
+
 func ContextRead(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool) {
+	profile, _ := Kernel("")
+	value, access := profile.ContextAccess(kind, offset, size, false, false)
+	return value, access == Modeled
+}
+
+func (profile Profile) ContextAccess(kind ebpf.ProgramType, offset int64, size int, write, unprivileged bool) (state.Reg, Access) {
+	switch kind {
+	case ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
+		if offset < 0 || (size != 1 && size != 2 && size != 4 && size != 8) || offset%int64(size) != 0 {
+			return state.Reg{}, Invalid
+		}
+		if kind != ebpf.RawTracepoint {
+			return skbContext(kind, offset, size, write, unprivileged, profile.Version == "5.15")
+		}
+		// Raw tracepoint contexts expose up to twelve aligned 64-bit argument slots.
+		if !write && offset < 12*8 {
+			return state.MemoryScalar(size), Modeled
+		}
+		return state.Reg{}, Invalid
+	}
+	if !write {
+		if reg, ok := legacyContext(kind, offset, size); ok {
+			return reg, Modeled
+		}
+	}
+	return state.Reg{}, Unmodeled
+}
+
+func legacyContext(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool) {
 	if offset < 0 || size <= 0 || offset%int64(size) != 0 {
 		return state.Reg{}, false
 	}
@@ -70,6 +107,99 @@ func ContextRead(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool
 		}
 	}
 	return state.Reg{}, false
+}
+
+func skbContext(kind ebpf.ProgramType, offset int64, size int, write, unprivileged, olderLayout bool) (state.Reg, Access) {
+	const (
+		mark              = 8
+		queueMapping      = 12
+		priority          = 32
+		tcIndex           = 44
+		cb                = 48
+		cbEnd             = 68
+		tcClassID         = 72
+		data              = 76
+		dataEnd           = 80
+		family            = 88
+		remoteIP4         = 92
+		localIPv6End      = 132
+		localPortEnd      = 140
+		dataMeta          = 140
+		flowKeys          = 144
+		timestamp         = 152
+		wireLen           = 160
+		socket            = 168
+		timestampType     = 180
+		hardwareTimestamp = 184
+		end               = 192
+	)
+	if offset > end-int64(size) || (olderLayout && offset >= timestampType) {
+		return state.Reg{}, Invalid
+	}
+	finish := offset + int64(size)
+	if offset >= flowKeys && finish <= timestamp {
+		return state.Reg{}, Invalid
+	}
+	field := offset &^ 3
+	if kind == ebpf.CGroupSKB && (field == tcClassID || field == dataMeta || field == wireLen) {
+		return state.Reg{}, Invalid
+	}
+	if kind == ebpf.SchedCLS && offset >= family && offset < localPortEnd {
+		return state.Reg{}, Invalid
+	}
+	if write {
+		controlBuffer := offset >= cb && finish <= cbEnd
+		allowed := field == mark || field == priority || controlBuffer
+		allowed = allowed || (offset == timestamp && size == 8 && (kind == ebpf.SchedCLS || !unprivileged))
+		allowed = allowed || (kind == ebpf.SchedCLS && (field == queueMapping || field == tcIndex || field == tcClassID))
+		if !allowed || (offset != timestamp && !controlBuffer && size != 4) {
+			return state.Reg{}, Invalid
+		}
+		return state.Reg{}, Modeled
+	}
+	switch {
+	case field == data || field == dataEnd || field == dataMeta:
+		if size != 4 || (kind == ebpf.CGroupSKB && unprivileged) {
+			return state.Reg{}, Invalid
+		}
+		if field == dataMeta {
+			return state.Reg{}, Unmodeled
+		}
+		if field == data {
+			return state.Reg{Kind: state.Packet}, Modeled
+		}
+		return state.Reg{Kind: state.PacketEnd}, Modeled
+	case offset >= socket && offset < socket+8:
+		if offset == socket && size == 8 {
+			return state.Reg{}, Unmodeled
+		}
+		// Keep unknown socket-field access out of the scalar model.
+		return state.Reg{}, Unmodeled
+	case offset >= cb && finish <= cbEnd,
+		offset == timestamp && size == 8,
+		offset == hardwareTimestamp && size == 8,
+		offset >= remoteIP4 && offset < localIPv6End && size == 4:
+		return state.MemoryScalar(size), Modeled
+	case offset == timestampType && size == 1 && kind == ebpf.SchedCLS:
+		return state.Reg{}, Unmodeled
+	case (offset >= timestamp && offset < wireLen) || offset >= timestampType ||
+		(offset >= remoteIP4 && offset < localIPv6End) || size > 4:
+		return state.Reg{}, Invalid
+	default:
+		return state.MemoryScalar(size), Modeled
+	}
+}
+
+// ReturnLimit describes limits checked by the kernel when loading a program.
+// Unbound classifier and raw tracepoint programs accept any scalar return.
+func ReturnLimit(kind ebpf.ProgramType, attach ebpf.AttachType) (int64, bool) {
+	if kind == ebpf.CGroupSKB {
+		if attach == ebpf.AttachCGroupInetEgress {
+			return 3, true
+		}
+		return 1, true
+	}
+	return 0, false
 }
 
 func HelperAvailable(kind ebpf.ProgramType, helper asm.BuiltinFunc) bool {
