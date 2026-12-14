@@ -1,0 +1,48 @@
+sample: REJECT (R001) at instruction 3 — Read of an uninitialized register
+  insn 3: sample instruction  rejected
+  kernel-style message: register !read_ok
+  path: 0 -> 3
+sample: REJECT (R002) at instruction 3 — Write to the read-only frame pointer
+  insn 3: sample instruction  rejected
+  kernel-style message: frame pointer is read only
+  path: 0 -> 3
+sample: REJECT (R003) at instruction 3 — Invalid stack access
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid or misaligned access to stack
+  path: 0 -> 3
+sample: REJECT (R004) at instruction 3 — Read of uninitialized stack bytes
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid read from stack
+  path: 0 -> 3
+sample: REJECT (R005) at instruction 3 — Nullable map pointer dereference
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid mem access 'map_value_or_null'
+  path: 0 -> 3
+sample: REJECT (R006) at instruction 3 — Invalid map value access
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid access to map value
+  path: 0 -> 3
+sample: REJECT (R007) at instruction 3 — Invalid helper arguments
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid helper argument type or memory range
+  path: 0 -> 3
+sample: REJECT (R008) at instruction 3 — Invalid pointer arithmetic
+  insn 3: sample instruction  rejected
+  kernel-style message: pointer arithmetic prohibited
+  path: 0 -> 3
+sample: REJECT (R009) at instruction 3 — Unproven packet bounds
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid access to packet
+  path: 0 -> 3
+sample: REJECT (R010) at instruction 3 — Invalid control flow
+  insn 3: sample instruction  rejected
+  kernel-style message: jump out of range or unreachable insn
+  path: 0 -> 3
+sample: REJECT (R011) at instruction 3 — Invalid exit or unproven termination
+  insn 3: sample instruction  rejected
+  kernel-style message: invalid R0 at exit or loop is not bounded
+  path: 0 -> 3
+sample: REJECT (R012) at instruction 3 — Pointer exposure
+  insn 3: sample instruction  rejected
+  kernel-style message: leaks addr into memory
+  path: 0 -> 3
