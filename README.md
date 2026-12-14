@@ -87,7 +87,26 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 
 GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the generated suite and at least 30 comparisons at 90% for the fixture suite.
 
-The profiles job boots Linux 5.15, 6.1 and 6.8 and checks the reported kernel release before running the test. The older profiles omit the modeled v4 instruction additions, including long jumps and signed division. Linux 6.8 enables those instructions. BTF relocation uses the supplied target’s types on every profile. A version label alone does not identify the target’s BTF or distribution configuration.
+The Linux 7.0 host run with the 6.8 checker profile produced these results. The [validation record](docs/validation.json) also records the guest-kernel evidence.
+
+| Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Generated programs | 144 | 144 | 137 | 95.14% | 0 | 7 |
+| Project C fixtures | 32 | 32 | 30 | 93.75% | 0 | 2 |
+| cilium/ebpf | 9 | 4 | 4 | 100% | 0 | 0 |
+| libbpf-bootstrap | 2 | 2 | 2 | 100% | 0 | 0 |
+
+The privileged host kernel accepted some uninitialized stack reads that the checker rejects by design. The run artifacts include each disagreement and the reasons for unavailable comparisons.
+
+The profiles job boots the pinned kernels in isolated QEMU guests and checks their reported releases before running the same comparison.
+
+| Booted Linux kernel | Generated matches | Generated agreement | C fixture matches | C fixture agreement | False accepts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.15.221 | 144/144 | 100% | 31/32 | 96.88% | 0 |
+| 6.1.194 | 137/144 | 95.14% | 30/32 | 93.75% | 0 |
+| 6.8.10 | 137/144 | 95.14% | 30/32 | 93.75% | 0 |
+
+The 5.15 and 6.1 profiles omit the modeled v4 instruction additions, including long jumps and signed division. Linux 6.8 enables those instructions. BTF relocation uses the supplied target’s types on every profile. A version label alone does not identify the target’s BTF or distribution configuration. The [verification run](https://github.com/amritraj7237/bpfcheck/actions/runs/49196728820) contains the JSON reports, SARIF output and test logs.
 
 ## GitHub Actions
 
