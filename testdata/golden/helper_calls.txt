@@ -18,12 +18,15 @@ bad_ringbuf_submit: REJECT R007
 bad_ringbuf_use_after_discard: REJECT R001
 bad_skb_load_bytes: REJECT R007
 bad_tail_call: REJECT R007
+bad_variable_comm: REJECT R007
 good_get_current_comm: ACCEPT
 good_get_prandom_u32: ACCEPT
 good_get_smp_processor_id: ACCEPT
 good_map_peek_elem: ACCEPT
 good_map_pop_elem: ACCEPT
 good_map_push_elem: ACCEPT
+good_ns_pid: ACCEPT
+good_packet_map_key: ACCEPT
 good_perf_event_output: ACCEPT
 good_probe_read_kernel: ACCEPT
 good_probe_read_kernel_str: ACCEPT
@@ -38,3 +41,4 @@ good_ringbuf_spilled_alias: ACCEPT
 good_ringbuf_submit: ACCEPT
 good_skb_load_bytes: ACCEPT
 good_tail_call: ACCEPT
+good_variable_comm: ACCEPT

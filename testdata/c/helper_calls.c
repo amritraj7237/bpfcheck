@@ -11,6 +11,7 @@ MAP(redirect_devices, 14, 4, KEY_VALUE);
 MAP(tail_programs, 3, 4, KEY_VALUE);
 MAP(queue_values, 22, 4, UINT(value_size, 8););
 MAP(array_values, 2, 4, KEY_VALUE);
+MAP(packet_keys, 1, 4, UINT(key_size, 1); UINT(value_size, 4););
 
 #define STR_INNER(value) #value
 #define STR(value) STR_INNER(value)
@@ -88,3 +89,16 @@ PROGRAM(bad_redirect_map, "xdp", REDIRECT_MAP(array_values))
 #define LOAD_BYTES(offset) "r2 = 0\n" STACK(3, offset) "r4 = 8\n" CALL(26) FINISH
 PROGRAM(good_skb_load_bytes, "socket", LOAD_BYTES(-8))
 PROGRAM(bad_skb_load_bytes, "socket", LOAD_BYTES(-4))
+
+#define VARIABLE_COMM(offset) INITIALIZE CALL(7) "r2 = r0\nr2 &= 7\nr2 += 1\n" STACK(1, offset) CALL(16) FINISH
+PROGRAM(good_variable_comm, "kprobe/do_exit", VARIABLE_COMM(-8))
+PROGRAM(bad_variable_comm, "kprobe/do_exit", VARIABLE_COMM(-4))
+
+PROGRAM(good_packet_map_key, "xdp",
+    "r2 = *(u32 *)(r1 + 0)\n"
+    "r4 = *(u32 *)(r1 + 4)\n"
+    "r3 = r2\nr3 += 1\nif r3 > r4 goto 1f\n"
+    MAP_REG(1, packet_keys) CALL(1) "1:\n" FINISH)
+
+PROGRAM(good_ns_pid, "tracepoint/sched/sched_switch",
+    "r1 = 0\nr2 = 0\n" STACK(3, -8) "r4 = 8\n" CALL(120) FINISH)

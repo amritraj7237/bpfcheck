@@ -45,6 +45,7 @@ type Reg struct {
 	ReadOnly bool
 	BTFName  string
 	Target   int
+	Trusted  bool
 }
 
 func Value(s domain.Scalar) Reg { return Reg{Kind: Scalar, Scalar: s} }
@@ -72,7 +73,8 @@ func (reg Reg) String() string {
 
 func (reg Reg) Contains(other Reg) bool {
 	if reg.Kind != other.Kind || reg.ID != other.ID || reg.MapName != other.MapName ||
-		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly || reg.BTFName != other.BTFName || reg.Target != other.Target {
+		reg.Frame != other.Frame || reg.Size != other.Size || reg.ReadOnly != other.ReadOnly || reg.BTFName != other.BTFName ||
+		reg.Target != other.Target || reg.Trusted != other.Trusted {
 		return false
 	}
 	if reg.Kind == Scalar {

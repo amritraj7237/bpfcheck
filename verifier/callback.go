@@ -67,7 +67,7 @@ func (c checker) callback(node cfg.Node, machine state.Machine, helper asm.Built
 		if c.program.Type != ebpf.Kprobe && c.program.Type != ebpf.TracePoint && c.program.Type != ebpf.RawTracepoint {
 			return nil, "", deny("R007", "%s is unavailable for %s", helper, c.program.Type)
 		}
-		if arg.Kind != state.KernelObject || arg.BTFName != "task_struct" || !machine.HasReference(arg.ID) ||
+		if arg.Kind != state.KernelObject || arg.BTFName != "task_struct" || (!arg.Trusted && !machine.HasReference(arg.ID)) ||
 			!scalarRegister(regs[asm.R2]) || !callbackContext(regs[asm.R4]) || !scalarRegister(regs[asm.R5]) {
 			return nil, "", unsupported("%s needs a live task reference, a scalar address, stack-or-NULL context and scalar flags", helper)
 		}

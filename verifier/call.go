@@ -2,7 +2,6 @@ package verifier
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/amritraj7237/bpfcheck/domain"
 	"github.com/amritraj7237/bpfcheck/helpers"
@@ -66,25 +65,34 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 				return "", fault
 			}
 		case helpers.ReadBuffer, helpers.WriteBuffer, helpers.WriteValue:
-			var size int
+			var size bufferSize
 			if requirement == helpers.WriteValue {
-				size = int(mapSpec.ValueSize)
+				size = bufferSize{min: int(mapSpec.ValueSize), max: int(mapSpec.ValueSize)}
 			} else {
 				size, fault = bufferLength(helper, machine.Registers[reg+1], reg+1)
 				if fault != nil {
 					return "", fault
 				}
 			}
-			if size == 0 {
-				return "", unsupported("%s with an empty buffer is outside the modeled helper calls", helper)
+			if arg.Kind == state.Packet && !signature.PacketIO {
+				return "", deny("R007", "%s does not accept a direct packet buffer", helper)
+			}
+			if size.max == 0 {
+				if fault := c.helperMemory(*machine, arg, 0); fault != nil {
+					return "", fault
+				}
+				continue
 			}
 			if requirement == helpers.ReadBuffer {
-				if arg.Kind == state.Packet {
-					return "", unsupported("%s with a direct packet buffer is outside the modeled helper calls", helper)
-				}
-				fault = c.helperMemory(*machine, arg, size)
+				fault = c.helperMemory(*machine, arg, size.max)
 			} else {
-				fault = c.helperWrite(machine, arg, size)
+				if size.min != size.max {
+					// The kernel disables raw output mode for a variable length.
+					if fault = c.helperMemory(*machine, arg, size.max); fault != nil {
+						return "", fault
+					}
+				}
+				fault = c.helperWrite(machine, arg, size.max)
 			}
 			if fault != nil {
 				return "", fault
@@ -94,11 +102,14 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 				return "", deny("R007", "%s expects a live, non-NULL ring buffer reservation in R%d", helper, reg)
 			}
 		case helpers.Format:
-			size, initialized := machine.Registers[asm.R2].Number()
-			if !initialized || size.UMin == 0 || size.UMin != size.UMax || size.UMax > state.StackBytes {
-				return "", deny("R007", "%s expects a positive constant format size in R2", helper)
+			size, fault := bufferLength(helper, machine.Registers[asm.R2], asm.R2)
+			if fault != nil {
+				return "", fault
 			}
-			if fault := c.helperMemory(*machine, arg, int(size.UMax)); fault != nil {
+			if arg.Kind == state.Packet {
+				return "", deny("R007", "%s does not accept a direct packet buffer", helper)
+			}
+			if fault := c.helperMemory(*machine, arg, size.max); fault != nil {
 				return "", fault
 			}
 		}
@@ -129,6 +140,8 @@ func (c checker) call(inst asm.Instruction, machine *state.Machine) (string, *fa
 			result = state.Reg{Kind: state.MemoryOrNull, ID: machine.AddReference("ring buffer"), Size: int(size.UMax)}
 		case helpers.Void:
 			result = state.Reg{}
+		case helpers.TrustedTask:
+			result = state.Reg{Kind: state.KernelObject, BTFName: "task_struct", Trusted: true}
 		}
 		machine.SetReturn(result)
 	}
@@ -172,15 +185,24 @@ func helperMap(helper asm.BuiltinFunc, spec *ebpf.MapSpec) *failure {
 	return nil
 }
 
-func bufferLength(helper asm.BuiltinFunc, length state.Reg, reg asm.Register) (int, *failure) {
+type bufferSize struct{ min, max int }
+
+func bufferLength(helper asm.BuiltinFunc, length state.Reg, reg asm.Register) (bufferSize, *failure) {
 	size, numeric := length.Number()
-	if !numeric || size.UMin > math.MaxInt32 {
-		return 0, deny("R007", "%s requires a valid byte count in R%d", helper, reg)
+	if !numeric || size.SMin < 0 || size.UMax >= 1<<29 {
+		return bufferSize{}, deny("R007", "%s requires a bounded nonnegative byte count in R%d", helper, reg)
 	}
-	if size.UMin != size.UMax {
-		return 0, unsupported("%s requires a constant buffer size in the current model", helper)
+	switch helper {
+	case asm.FnRingbufReserve:
+		if size.UMin != size.UMax {
+			return bufferSize{}, deny("R007", "%s requires a constant allocation size", helper)
+		}
+	case asm.FnTracePrintk, asm.FnGetCurrentComm, asm.FnGetNsCurrentPidTgid, asm.FnSkbLoadBytes:
+		if size.UMin == 0 {
+			return bufferSize{}, deny("R007", "%s requires a positive buffer size", helper)
+		}
 	}
-	return int(size.UMax), nil
+	return bufferSize{min: int(size.UMin), max: int(size.UMax)}, nil
 }
 
 func (c checker) helperWrite(machine *state.Machine, value state.Reg, size int) *failure {
@@ -211,8 +233,8 @@ func (c checker) helperWrite(machine *state.Machine, value state.Reg, size int) 
 }
 
 func (c checker) helperMemory(machine state.Machine, value state.Reg, size int) *failure {
-	if size <= 0 {
-		return deny("R007", "helper memory size must be positive")
+	if size < 0 {
+		return deny("R007", "helper memory size must be nonnegative")
 	}
 	switch value.Kind {
 	case state.Stack:

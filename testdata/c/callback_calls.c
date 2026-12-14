@@ -5,6 +5,8 @@ static long (*for_each)(void *, void *, void *, unsigned long long) = (void *)16
 static long (*drain)(void *, void *, void *, unsigned long long) = (void *)209;
 static void *(*lookup)(void *, const void *) = (void *)1;
 static long (*timer_callback)(void *, void *) = (void *)170;
+static void *(*current_task)(void) = (void *)158;
+static long (*find_vma)(void *, unsigned long long, void *, void *, unsigned long long) = (void *)180;
 
 struct {
     int (*type)[2];
@@ -59,6 +61,11 @@ static __attribute__((noinline)) long on_timer(void *map, void *key, void *value
     return 0;
 }
 
+static __attribute__((noinline)) long on_vma(void *task, void *vma, void *ctx)
+{
+    return 0;
+}
+
 SEC("xdp") int good_callback_loop(void *ctx)
 {
     loop(2, continue_loop, 0, 0);
@@ -90,4 +97,10 @@ SEC("xdp") int good_callback_timer(void *ctx)
     if (value)
         timer_callback(&value->timer, on_timer);
     return 2;
+}
+
+SEC("kprobe/do_exit") int good_callback_vma(void *ctx)
+{
+    find_vma(current_task(), 0, on_vma, 0, 0);
+    return 0;
 }

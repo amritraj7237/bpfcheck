@@ -104,6 +104,10 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
 		}
 		if load {
+			if contextValue.Kind == state.KernelObjectOrNull {
+				machine.NextPointerID++
+				contextValue.ID = machine.NextPointerID
+			}
 			value = contextValue
 		} else if _, numeric := value.Number(); !numeric {
 			return deny("R012", "a context store must use a scalar value")

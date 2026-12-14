@@ -53,7 +53,7 @@ func ContextRead(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool
 
 func (profile Profile) ContextAccess(kind ebpf.ProgramType, offset int64, size int, write, unprivileged bool) (state.Reg, Access) {
 	switch kind {
-	case ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
+	case ebpf.SocketFilter, ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
 		if offset < 0 || (size != 1 && size != 2 && size != 4 && size != 8) || offset%int64(size) != 0 {
 			return state.Reg{}, Invalid
 		}
@@ -89,11 +89,6 @@ func legacyContext(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bo
 			case 12, 16, 20:
 				return state.MemoryScalar(size), true
 			}
-		}
-	case ebpf.SocketFilter:
-		// len, pkt_type, mark, queue_mapping, protocol, VLAN and ifindex fields.
-		if size == 4 && offset <= 40 {
-			return state.MemoryScalar(size), true
 		}
 	case ebpf.Kprobe:
 		// The common x86-64 pt_regs layout.
@@ -141,6 +136,14 @@ func skbContext(kind ebpf.ProgramType, offset int64, size int, write, unprivileg
 		return state.Reg{}, Invalid
 	}
 	field := offset &^ 3
+	controlBuffer := offset >= cb && finish <= cbEnd
+	if kind == ebpf.SocketFilter {
+		if (write && !controlBuffer) || field == tcClassID || field == data || field == dataEnd ||
+			field == dataMeta || field == wireLen || (offset >= family && offset < localPortEnd) ||
+			(offset >= timestamp && offset < wireLen) || offset >= hardwareTimestamp {
+			return state.Reg{}, Invalid
+		}
+	}
 	if kind == ebpf.CGroupSKB && (field == tcClassID || field == dataMeta || field == wireLen) {
 		return state.Reg{}, Invalid
 	}
@@ -148,7 +151,6 @@ func skbContext(kind ebpf.ProgramType, offset int64, size int, write, unprivileg
 		return state.Reg{}, Invalid
 	}
 	if write {
-		controlBuffer := offset >= cb && finish <= cbEnd
 		allowed := field == mark || field == priority || controlBuffer
 		allowed = allowed || (offset == timestamp && size == 8 && (kind == ebpf.SchedCLS || !unprivileged))
 		allowed = allowed || (kind == ebpf.SchedCLS && (field == queueMapping || field == tcIndex || field == tcClassID))
@@ -171,7 +173,7 @@ func skbContext(kind ebpf.ProgramType, offset int64, size int, write, unprivileg
 		return state.Reg{Kind: state.PacketEnd}, Modeled
 	case offset >= socket && offset < socket+8:
 		if offset == socket && size == 8 {
-			return state.Reg{}, Unmodeled
+			return state.Reg{Kind: state.KernelObjectOrNull, BTFName: "sock_common"}, Modeled
 		}
 		// Keep unknown socket-field access out of the scalar model.
 		return state.Reg{}, Unmodeled
@@ -206,7 +208,8 @@ func HelperAvailable(kind ebpf.ProgramType, helper asm.BuiltinFunc) bool {
 	switch helper {
 	case asm.FnGetCurrentPidTgid:
 		return kind != ebpf.SocketFilter
-	case asm.FnProbeReadKernel, asm.FnProbeReadUser, asm.FnProbeReadKernelStr, asm.FnProbeReadUserStr:
+	case asm.FnProbeReadKernel, asm.FnProbeReadUser, asm.FnProbeReadKernelStr, asm.FnProbeReadUserStr,
+		asm.FnProbeRead, asm.FnProbeReadStr, asm.FnGetCurrentTask, asm.FnGetCurrentTaskBtf, asm.FnGetNsCurrentPidTgid:
 		return kind == ebpf.Kprobe || kind == ebpf.TracePoint || kind == ebpf.RawTracepoint
 	case asm.FnRedirect:
 		return kind == ebpf.XDP || kind == ebpf.SchedCLS
