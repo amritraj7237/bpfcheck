@@ -87,7 +87,7 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" || name == "callback_calls" {
+			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" || name == "callback_calls" || name == "attach_contexts" {
 				checkCollectionGolden(t, collection, name)
 				return
 			}
@@ -124,7 +124,7 @@ func TestGolden(t *testing.T) {
 func checkCollectionGolden(t *testing.T, collection *ebpf.CollectionSpec, fixture string) {
 	t.Helper()
 	options := verifier.Options{ObjectBTF: collection.Types}
-	if fixture == "kfunc_calls" {
+	if fixture == "kfunc_calls" || fixture == "attach_contexts" {
 		path := os.Getenv("BPFCHECK_TARGET_BTF")
 		if path == "" {
 			path = "/sys/kernel/btf/vmlinux"

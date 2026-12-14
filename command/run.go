@@ -84,7 +84,9 @@ func Run(args []string, out, errOut io.Writer) int {
 		}
 	} else {
 		for _, name := range names {
-			if slices.ContainsFunc(collection.Programs[name].Instructions, func(inst asm.Instruction) bool { return inst.IsKfuncCall() }) {
+			program := collection.Programs[name]
+			if program.Type == ebpf.Tracing || program.Type == ebpf.LSM ||
+				slices.ContainsFunc(program.Instructions, func(inst asm.Instruction) bool { return inst.IsKfuncCall() }) {
 				target, _ = btf.LoadSpec("/sys/kernel/btf/vmlinux")
 				break
 			}

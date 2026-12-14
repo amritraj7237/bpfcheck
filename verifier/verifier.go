@@ -114,6 +114,7 @@ type checker struct {
 	stackUsed []int
 	globals   map[int]globalFunction
 	kfuncs    map[int]kernelFunction
+	attached  map[int64]btf.Type
 }
 
 func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec, options Options) Result {
@@ -126,8 +127,16 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 		return c.finish(result, unsupported("only little-endian BPF objects are modeled"), nil)
 	}
 	if !progtypes.Supported(program.Type) {
+		if program.Type == ebpf.Extension || program.Type == ebpf.StructOps {
+			return c.finish(result, unsupported("%s requires a verified target program or struct_ops registration for %q", program.Type, program.AttachTo), nil)
+		}
 		return c.finish(result, unsupported("program type %s is outside the modeled contexts", program.Type), nil)
 	}
+	attached, fault := c.attachContext()
+	if fault != nil {
+		return c.finish(result, fault, nil)
+	}
+	c.attached = attached
 	if len(program.Instructions) == 0 {
 		return c.finish(result, deny("R011", "program has no instructions"), nil)
 	}

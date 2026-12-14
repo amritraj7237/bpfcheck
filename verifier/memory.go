@@ -96,12 +96,24 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		if minimum != maximum {
 			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
 		}
-		contextValue, access := c.options.Profile.ContextAccess(c.program.Type, minimum, size, !load, c.options.Unprivileged)
-		switch access {
-		case progtypes.Invalid:
-			return deny("R016", "%s context does not allow a %d-byte access at offset %d", c.program.Type, size, minimum)
-		case progtypes.Unmodeled:
-			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+		if base.Min != 0 || base.Max != 0 {
+			return deny("R016", "direct context access requires the unmodified context register")
+		}
+		var contextValue state.Reg
+		if c.attached != nil {
+			contextValue, fault = c.attachedRead(minimum, size, !load)
+			if fault != nil {
+				return fault
+			}
+		} else {
+			var access progtypes.Access
+			contextValue, access = c.options.Profile.ContextAccess(c.program.Type, minimum, size, !load, c.options.Unprivileged)
+			switch access {
+			case progtypes.Invalid:
+				return deny("R016", "%s context does not allow a %d-byte access at offset %d", c.program.Type, size, minimum)
+			case progtypes.Unmodeled:
+				return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+			}
 		}
 		if load {
 			if contextValue.Kind == state.KernelObjectOrNull {
@@ -123,6 +135,8 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		} else if _, numeric := value.Number(); !numeric {
 			return deny("R012", "storing R%d would expose a pointer in the packet", inst.Src)
 		}
+	case state.KernelObject, state.KernelObjectOrNull:
+		return unsupported("direct access through %s needs a modeled BTF field layout", base)
 	default:
 		return deny("R008", "R%d contains %s and cannot be used as a memory address", baseReg, base)
 	}

@@ -46,7 +46,7 @@ func (c checker) resolveKfunc(ins asm.Instruction) (kernelFunction, *failure) {
 	}
 	name = definition.Name
 	if !c.options.Profile.ISA4 || c.options.Unprivileged ||
-		(c.program.Type != ebpf.XDP && c.program.Type != ebpf.SchedCLS) || !gplCompatible(c.program.License) {
+		(c.program.Type != ebpf.XDP && c.program.Type != ebpf.SchedCLS && c.program.Type != ebpf.Tracing) || !gplCompatible(c.program.License) {
 		return kernelFunction{}, unsupported("kfunc %s is outside the modeled program types, privileges or kernel profile", name)
 	}
 	if ins.Dst != 0 || ins.OpCode.Class() != asm.JumpClass {
@@ -117,7 +117,7 @@ func (f kernelFunction) acceptsFlag(tag string) bool {
 		return f.effect != releaseReference
 	case "KF_RELEASE":
 		return f.effect == releaseReference
-	case "KF_RCU":
+	case "KF_RCU", "KF_TRUSTED_ARGS":
 		return f.effect == acquireFromReference
 	default:
 		return false
@@ -135,11 +135,12 @@ func pointerToStruct(typ btf.Type) string {
 
 func callKfunc(function kernelFunction, machine *state.Machine) *failure {
 	arg := machine.Registers[asm.R1]
+	usableReference := machine.HasReference(arg.ID) || (function.effect == acquireFromReference && arg.Trusted)
 	if function.effect == acquireByID {
 		if _, numeric := arg.Number(); !numeric {
 			return deny("R014", "kfunc %s expects a scalar in R1", function.name)
 		}
-	} else if arg.Kind != state.KernelObject || arg.BTFName != function.typeName || !machine.HasReference(arg.ID) {
+	} else if arg.Kind != state.KernelObject || arg.BTFName != function.typeName || !usableReference {
 		return deny("R014", "kfunc %s expects a live %s reference in R1", function.name, function.typeName)
 	}
 	if function.effect == releaseReference {

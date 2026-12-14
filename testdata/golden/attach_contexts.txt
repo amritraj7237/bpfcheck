@@ -1,0 +1,7 @@
+bad_fentry_return: REJECT R011
+bad_perf_context: REJECT R016
+bad_sk_lookup_return: REJECT R011
+good_fentry_size: ACCEPT
+good_fexit_return: ACCEPT
+good_perf_context: ACCEPT
+good_sk_lookup: ACCEPT

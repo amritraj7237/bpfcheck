@@ -30,7 +30,8 @@ func Kernel(version string) (Profile, error) {
 
 func Supported(kind ebpf.ProgramType) bool {
 	switch kind {
-	case ebpf.SocketFilter, ebpf.XDP, ebpf.Kprobe, ebpf.TracePoint, ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
+	case ebpf.SocketFilter, ebpf.XDP, ebpf.Kprobe, ebpf.TracePoint, ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint,
+		ebpf.Tracing, ebpf.LSM, ebpf.PerfEvent, ebpf.SkLookup:
 		return true
 	default:
 		return false
@@ -53,6 +54,20 @@ func ContextRead(kind ebpf.ProgramType, offset int64, size int) (state.Reg, bool
 
 func (profile Profile) ContextAccess(kind ebpf.ProgramType, offset int64, size int, write, unprivileged bool) (state.Reg, Access) {
 	switch kind {
+	case ebpf.PerfEvent, ebpf.SkLookup:
+		if write || offset < 0 || (size != 1 && size != 2 && size != 4 && size != 8) || offset%int64(size) != 0 {
+			return state.Reg{}, Invalid
+		}
+		if kind == ebpf.PerfEvent {
+			if (offset < 168 && size == 8) || (offset >= 168 && offset <= 184-int64(size)) {
+				return state.MemoryScalar(size), Modeled
+			}
+		} else if offset == 0 && size == 8 {
+			return state.Reg{Kind: state.KernelObjectOrNull, BTFName: "sock"}, Modeled
+		} else if offset >= 8 && offset < 68 && size <= 4 && (profile.Version != "5.15" || offset < 64) {
+			return state.MemoryScalar(size), Modeled
+		}
+		return state.Reg{}, Invalid
 	case ebpf.SocketFilter, ebpf.SchedCLS, ebpf.CGroupSKB, ebpf.RawTracepoint:
 		if offset < 0 || (size != 1 && size != 2 && size != 4 && size != 8) || offset%int64(size) != 0 {
 			return state.Reg{}, Invalid
@@ -195,6 +210,17 @@ func skbContext(kind ebpf.ProgramType, offset int64, size int, write, unprivileg
 // ReturnLimit describes limits checked by the kernel when loading a program.
 // Unbound classifier and raw tracepoint programs accept any scalar return.
 func ReturnLimit(kind ebpf.ProgramType, attach ebpf.AttachType) (int64, bool) {
+	if kind == ebpf.Tracing {
+		switch attach {
+		case ebpf.AttachTraceFEntry, ebpf.AttachTraceFExit:
+			return 0, true
+		case ebpf.AttachTraceIter:
+			return 1, true
+		}
+	}
+	if kind == ebpf.SkLookup {
+		return 1, true
+	}
 	if kind == ebpf.CGroupSKB {
 		if attach == ebpf.AttachCGroupInetEgress {
 			return 3, true
@@ -210,7 +236,8 @@ func HelperAvailable(kind ebpf.ProgramType, helper asm.BuiltinFunc) bool {
 		return kind != ebpf.SocketFilter
 	case asm.FnProbeReadKernel, asm.FnProbeReadUser, asm.FnProbeReadKernelStr, asm.FnProbeReadUserStr,
 		asm.FnProbeRead, asm.FnProbeReadStr, asm.FnGetCurrentTask, asm.FnGetCurrentTaskBtf, asm.FnGetNsCurrentPidTgid:
-		return kind == ebpf.Kprobe || kind == ebpf.TracePoint || kind == ebpf.RawTracepoint
+		return kind == ebpf.Kprobe || kind == ebpf.TracePoint || kind == ebpf.RawTracepoint ||
+			kind == ebpf.Tracing || kind == ebpf.LSM || kind == ebpf.PerfEvent
 	case asm.FnRedirect:
 		return kind == ebpf.XDP || kind == ebpf.SchedCLS
 	case asm.FnRedirectMap:

@@ -64,7 +64,8 @@ func (c checker) callback(node cfg.Node, machine state.Machine, helper asm.Built
 		}
 	case asm.FnFindVma:
 		arg := regs[asm.R1]
-		if c.program.Type != ebpf.Kprobe && c.program.Type != ebpf.TracePoint && c.program.Type != ebpf.RawTracepoint {
+		if c.program.Type != ebpf.Kprobe && c.program.Type != ebpf.TracePoint && c.program.Type != ebpf.RawTracepoint &&
+			c.program.Type != ebpf.Tracing && c.program.Type != ebpf.PerfEvent {
 			return nil, "", deny("R007", "%s is unavailable for %s", helper, c.program.Type)
 		}
 		if arg.Kind != state.KernelObject || arg.BTFName != "task_struct" || (!arg.Trusted && !machine.HasReference(arg.ID)) ||
