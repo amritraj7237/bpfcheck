@@ -70,15 +70,15 @@ def header(page):
               MARGIN + 34, 200, 795, 23, "#E0ECF3")
     rectangle(page, WIDTH - MARGIN - 192, 83, 160, 76, "#255063", radius=10)
     text(page, "A2 PROJECT SHEET", WIDTH - MARGIN - 176, 101, 14, WHITE, "Helvetica-Bold")
-    text(page, "420 × 594 mm", WIDTH - MARGIN - 176, 125, 17, "#BFE6DE")
+    text(page, "420 x 594 mm", WIDTH - MARGIN - 176, 125, 17, "#BFE6DE")
 
 
 def flow(page):
     section(page, "From an ELF object to an explanation", MARGIN, 304)
     cards = [
-        ("01  Input", "Compiled BPF ELF", "Select a program and kernel profile. Supply target BTF for files with CO-RE relocations."),
+        ("01  Input", "Compiled BPF ELF", "Choose a program and profile. Target BTF resolves CO-RE relocations and supported kfuncs."),
         ("02  Decode", "Instructions + CFG", "Decode raw instruction slots, record basic blocks, and validate jump targets."),
-        ("03  Analyze", "Abstract verifier", "Track scalars, pointer types, stack bytes, map aliases, and packet bounds across paths."),
+        ("03  Analyze", "Abstract verifier", "Track scalar bounds, call frames, packets, map aliases, and live references across paths."),
         ("04  Report", "Verdict + path", "Show the rule, failing instruction, execution path, and a kernel-style explanation."),
     ]
     gap = 16
@@ -100,16 +100,16 @@ def demo(page, x, width):
         "bad_r005: REJECT (R005)",
         "call bpf_map_lookup_elem",
         "R0 = map_value_or_null(counts)",
-        "load *(u64 *)(R0 + 0)   ← may be NULL",
+        "load *(u64 *)(R0 + 0)   <- may be NULL",
         "Check R0 before dereferencing it.",
     ]
     for index, entry in enumerate(example):
-        text(page, entry.replace("←", "<-"), x + 19, 662 + index * 23, 16, "#A5E5D3" if index == 0 else WHITE, "Courier")
+        text(page, entry, x + 19, 662 + index * 23, 16, "#A5E5D3" if index == 0 else WHITE, "Courier")
     section(page, "What the checker tracks", x, 819)
     details = [
-        ("Registers and stack", "Eleven registers, 512 stack bytes, saved register types, and initialization at byte granularity."),
-        ("Ranges and pointers", "Signed and unsigned bounds, known bits, map sizes, nullable aliases, and bounds proved against data_end."),
-        ("Execution paths", "Branch refinement, covered-state pruning, bounded loop exploration, and an instruction budget."),
+        ("Registers and stack", "Follow static calls and verify typed global functions. Track register types and byte initialization in each frame."),
+        ("Ranges and pointers", "Prove buffer and packet bounds and check nullable aliases before access."),
+        ("References and paths", "Track ring-buffer and supported task references until release. Check branch refinements and bounded loops."),
     ]
     for index, (title, detail) in enumerate(details):
         row = 863 + index * 79
@@ -132,7 +132,7 @@ def stages(page, evidence, x, width):
         "Verify register, stack and control-flow cases.",
         "Run at least 30 golden cases and the Linux differential test.",
         "Compare at least 100 programs at 95% agreement.",
-        "Validate SARIF generation and record Code Scanning availability.",
+        "Validate the SARIF source location and confirm the Code Scanning alert.",
         "Boot Linux 5.15, 6.1 and 6.8 and test each profile.",
     ]
     rows = evidence.get("phases", {})
@@ -144,28 +144,37 @@ def stages(page, evidence, x, width):
         rectangle(page, x, top, width, 68, background, radius=8)
         text(page, str(index), x + 13, top + 10, 23, TEAL, "Helvetica-Bold")
         text(page, heading, x + 47, top + 9, 16, INK, "Helvetica-Bold")
-        paragraph(page, status + " · " + entry.get("detail", defaults[index]), x + 47, top + 34, width - 63, 13)
+        paragraph(page, status + " - " + entry.get("detail", defaults[index]), x + 47, top + 34, width - 63, 13)
+        if entry.get("alert"):
+            page.linkURL(entry["alert"], (x, HEIGHT - top - 68, x + width, HEIGHT - top), relative=0)
 
 
 def results(page, evidence):
     top = 1108
     section(page, "Linux verifier agreement", MARGIN, top)
-    paragraph(page, "Agreement is measured on paired decisions. Unsupported inputs and unavailable kernel results stay visible in the run artifacts.",
+    paragraph(page, "Each corpus column shows matching verdicts over paired decisions. Complete counts and explanations are in the validation record.",
               MARGIN, top + 39, FULL, 16)
-    columns = [0, 295, 533, 675, 824, 962]
-    titles = ["Kernel / corpus", "Compared", "Matched", "Agreement", "False accepts", "False rejects"]
+    columns = [0, 296, 425, 557, 698, 850, 983]
+    titles = ["Linux kernel", "Synthetic", "C fixtures", "cilium/ebpf", "libbpf-bootstrap", "False accepts", "False rejects"]
     for offset, title in zip(columns, titles):
         text(page, title, MARGIN + offset, top + 77, 14, TEAL, "Helvetica-Bold")
     line(page, MARGIN, WIDTH - MARGIN, top + 102)
-    for index, row in enumerate(evidence.get("kernel_results", [])[:5]):
+    for index, row in enumerate(evidence.get("kernel_results", [])):
         location = top + 116 + index * 33
-        fields = [row["label"], str(row["compared"]), str(row["matched"]), f'{row["agreement"]:.2f}%',
-                  str(row["false_accepts"]), str(row["false_rejects"])]
+        counts = row["sources"]
+        fields = [row["kernel"]]
+        for name in ("synthetic", "golden", "cilium/ebpf", "libbpf-bootstrap"):
+            suite = counts[name]
+            fields.append(f'{suite["matched"]}/{suite["compared"]}')
+        fields.extend(str(sum(suite[key] for suite in counts.values())) for key in ("false_accepts", "false_rejects"))
         for offset, field in zip(columns, fields):
             text(page, field, MARGIN + offset, location, 15, INK)
         line(page, MARGIN, WIDTH - MARGIN, location + 25)
     if not evidence.get("kernel_results"):
         text(page, "No kernel comparison report is attached to this edition.", MARGIN, top + 121, 16, AMBER)
+    elif evidence.get("remaining_disagreements"):
+        paragraph(page, "The evidence file records the remaining disagreements and links to the full kernel traces.",
+                  MARGIN, top + 259, FULL, 13)
 
 
 def footer(page, evidence):

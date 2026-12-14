@@ -38,8 +38,9 @@ bpfcheck -cfg lookup.o
 | `-json`, `-sarif` | Select a machine-readable output format. |
 | `-disasm`, `-cfg` | Inspect the decoded bytecode or its basic blocks. |
 | `-kernel 5.15`, `6.1`, `6.8` | Select the modeled instruction and verifier profile. The default is 6.8. |
-| `-btf PATH` | Supply target kernel BTF for CO-RE relocations, for example `/sys/kernel/btf/vmlinux`. |
-| `-unprivileged` | Apply stricter pointer exposure checks when a helper reads stack buffers. |
+| `-btf PATH` | Supply target kernel BTF for CO-RE relocations and kfunc prototypes. Kfunc analysis uses `/sys/kernel/btf/vmlinux` by default when present. |
+| `-privileged` | Model privileged direct stack reads on the tested Linux 6.1 and 6.8 profiles. Root differential runs select this mode. |
+| `-unprivileged` | Apply stricter pointer exposure checks on helper buffers and reject direct subprogram calls. |
 
 Exit code `0` means every selected program passed the modeled checks. Code `1` means at least one program was rejected or requires unsupported semantics. Code `2` means an input or usage error. The verdict text distinguishes `REJECT` from `UNSUPPORTED`.
 
@@ -57,10 +58,16 @@ Exit code `0` means every selected program passed the modeled checks. Code `1` m
 | R008 | Pointer arithmetic or pointer comparison violates the modeled rules. |
 | R009 | Packet access exceeds the length proved by a comparison with `data_end`. |
 | R010 | A jump has an invalid target or an instruction is unreachable. |
-| R011 | A path lacks a scalar exit value or termination could not be proved. |
+| R011 | A path has an invalid return value or termination could not be proved. |
 | R012 | An instruction exposes pointer bytes. |
+| R013 | A direct call recurses, exceeds eight call frames, or exceeds 512 combined stack bytes. |
+| R014 | An argument violates a supported BTF function prototype. |
+| R015 | A path exits with an unreleased ring-buffer or task reference. |
+| R016 | A program reads or writes an invalid context field. |
 
-The verifier starts with 11 registers and a 512-byte stack. It tracks signed and unsigned scalar bounds, known and unknown bits, pointer types and offsets, stack initialization, map aliases, and packet bounds. It follows feasible branches, prunes covered states at joins, and processes at most one million instructions. The modeled contexts are socket filters, XDP, x86-64 kprobes and tracepoints. Supported helpers include map lookup, update, and delete, time, trace printing, and PID/TGID where the program type allows it.
+The checker tracks scalar ranges, pointer provenance, stack initialization, and live references. Static subprograms use caller state. Global subprograms are checked independently using supported BTF types. Stack pointers retain their frame when passed into a callee. The supported contexts cover socket filters, XDP, x86-64 kprobes, tracepoints, `SCHED_CLS`, `CGROUP_SKB`, and raw tracepoints. Cgroup skb returns are checked against the ingress or egress loading rules. Classifier and unbound raw tracepoint returns must be scalar.
+
+Modeled helpers cover map lookup, update, delete, queue and stack operations, ring buffers, perf output, probe reads, process identity, CPU and random values, tail calls, XDP redirection, and skb buffer reads. Helpers are checked against their program types and buffer requirements. The supported 6.8 kfuncs cover acquiring and releasing task references in XDP and `SCHED_CLS` programs.
 
 ## Build and verify
 
@@ -80,41 +87,45 @@ The C fixtures require Clang with a BPF backend. Set `BPFCHECK_REQUIRE_CLANG=1` 
 
 | Corpus | What is compared |
 | --- | --- |
-| Generated programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
-| Project fixtures | 32 C programs including a passing and failing example for each rule. |
-| cilium/ebpf | Pinned object files from the upstream module’s test corpus. |
-| libbpf-bootstrap | Pinned upstream examples compiled with Clang. |
+| Synthetic programs | 144 labeled socket filter, XDP and kprobe cases across arithmetic, stack, branches, loops, packets, maps and helpers. |
+| Project fixtures | 93 C programs covering verifier rules, helper calls, contexts and kfuncs. |
+| cilium/ebpf | All 57 ELF objects in the pinned module’s test data. |
+| libbpf-bootstrap | All 18 BPF C sources under the pinned `examples` tree, including those used by Rust examples. |
 
-GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the generated suite and at least 30 comparisons at 90% for the fixture suite.
+GitHub Actions records the running kernel, profile, verdicts, verifier logs, agreement, false accepts, false rejects, unsupported inputs and unavailable kernel results. The agreement denominator is the number of cases with two decisions. The report also includes the total corpus size, so omitted comparisons remain visible. The first-party gates are at least 100 comparisons at 95% agreement for the synthetic suite and at least 30 comparisons at 90% for the fixture suite. A false accept fails the differential test in any corpus.
 
-The Linux 7.0 host run with the 6.8 checker profile produced these results. The [validation record](docs/validation.json) also records the guest-kernel evidence.
+The Linux `7.0.0-1018-aws` host used the 6.8 checker profile. The run artifacts include every case, including unsupported and unavailable results. [Validation record](docs/validation.json) · [GitHub Actions run](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
 
-| Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects |
+| Corpus | Total | Compared | Matched | Agreement | False accepts | False rejects | Checker unsupported | Kernel unavailable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Synthetic programs | 144 | 144 | 144 | 100% | 0 | 0 | 0 | 0 |
+| Project C fixtures | 93 | 93 | 92 | 98.92% | 0 | 1 | 0 | 0 |
+| cilium/ebpf | 207 | 46 | 46 | 100% | 0 | 0 | 160 | 121 |
+| libbpf-bootstrap | 29 | 15 | 14 | 93.33% | 0 | 1 | 14 | 5 |
+
+The earlier privileged baseline accepted some direct stack reads that the strict checker rejected. The remaining disagreements are the R011 fixture, where the checker requires a scalar exit return, and the upstream XDP example, where the checker rejects `data_end - data`. Both occurred on all measured kernels. [Privileged comparison](docs/privilege-comparison.md) · [Per-case kernel logs](docs/validation.json)
+
+The profiles job boots the pinned kernels in isolated QEMU guests and checks their reported releases before running the same four corpora. Each fraction gives matching verdicts over paired decisions. [Guest artifacts](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
+
+| Booted Linux kernel | Synthetic | Project C | cilium/ebpf | libbpf-bootstrap | False accepts | False rejects |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Generated programs | 144 | 144 | 137 | 95.14% | 0 | 7 |
-| Project C fixtures | 32 | 32 | 30 | 93.75% | 0 | 2 |
-| cilium/ebpf | 9 | 4 | 4 | 100% | 0 | 0 |
-| libbpf-bootstrap | 2 | 2 | 2 | 100% | 0 | 0 |
+| 5.15.221 | 144/144 | 89/90 | 46/46 | 14/15 | 0 | 2 |
+| 6.1.194 | 144/144 | 89/90 | 46/46 | 14/15 | 0 | 2 |
+| 6.8.10 | 144/144 | 92/93 | 46/46 | 14/15 | 0 | 2 |
 
-The privileged host kernel accepted some uninitialized stack reads that the checker rejects by design. The run artifacts include each disagreement and the reasons for unavailable comparisons.
-
-The profiles job boots the pinned kernels in isolated QEMU guests and checks their reported releases before running the same comparison.
-
-| Booted Linux kernel | Generated matches | Generated agreement | C fixture matches | C fixture agreement | False accepts |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 5.15.221 | 144/144 | 100% | 31/32 | 96.88% | 0 |
-| 6.1.194 | 137/144 | 95.14% | 30/32 | 93.75% | 0 |
-| 6.8.10 | 137/144 | 95.14% | 30/32 | 93.75% | 0 |
-
-The 5.15 and 6.1 profiles omit the modeled v4 instruction additions, including long jumps and signed division. Linux 6.8 enables those instructions. BTF relocation uses the supplied target’s types on every profile. A version label alone does not identify the target’s BTF or distribution configuration. The [verification run](https://github.com/amritraj7237/bpfcheck/actions/runs/49196728820) contains the JSON reports, SARIF output and test logs.
+The 5.15 and 6.1 profiles omit the modeled v4 instruction additions, including long jumps and signed division. Linux 6.8 enables those instructions. The three task kfunc fixtures were outside the 5.15 and 6.1 profiles and had paired verdicts on 6.8 and the host. BTF relocation uses the target kernel’s types. [Full verification logs](https://github.com/amritraj7237/bpfcheck/actions/runs/49250192266)
 
 ## GitHub Actions
 
-The composite action accepts a compiled BPF ELF object and outputs a SARIF file. The repository workflow publishes it as an artifact and checks that its fixture points to a C source line. GitHub Code Scanning ingestion also requires an eligible repository with Code Security enabled. When the feature is available, set the repository variable `BPFCHECK_UPLOAD_SARIF` to `true` to enable the included upload step.
+The composite action accepts a compiled BPF ELF object and outputs a SARIF file. The repository workflow publishes it as an artifact and checks the fixture’s C source location.
+
+1. In the GitHub repository, open **Settings → Code security → Code scanning**. Some GitHub layouts list this under **Advanced Security**. Public repositories can use third-party SARIF uploads through Actions. [GitHub SARIF upload documentation](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)
+2. In **Settings → Secrets and variables → Actions → Variables**, set the repository variable `BPFCHECK_UPLOAD_SARIF` to `true`.
+3. Run **Verify bpfcheck**, then open **Security and quality → Code scanning** and look for `R005` at `testdata/sarif/lookup.c`. [Verified R005 alert](https://github.com/amritraj7237/bpfcheck/security/code-scanning/1)
 
 ## Limitations
 
-The checker models the listed contexts and helper signatures for little-endian Linux targets. It reports `UNSUPPORTED` for unmodeled program types, BPF subprograms, kernel functions, and instructions outside its model. Verifier settings, attach types, privileges, and distribution kernel configuration can change a real verdict. An `ACCEPT` from bpfcheck is a prediction within its supported model. Use the actual kernel verdict for deployment.
+The checker covers little-endian Linux targets. Indirect calls, callback function pointers, unmodeled BTF prototypes and kfunc flags, unmodeled program types, and unfamiliar instruction modes report `UNSUPPORTED`. Global BTF memory arguments and task kfuncs use the 6.8 profile. Variable helper buffer lengths, subprogram tail calls, some socket buffer context fields, and direct packet buffers for certain helpers are outside the model. Raw tracepoint checks cover program loading. Hook-specific argument bounds also depend on the eventual attachment. Kernel configuration and verifier settings can change the actual verdict.
 
 ## Contributing and references
 

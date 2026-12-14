@@ -47,25 +47,40 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		if minimum != maximum || minimum < -state.StackBytes || maximum+int64(size) > 0 || minimum%int64(size) != 0 {
 			return deny("R003", "stack access at [%d,%d] with size %d is out of bounds or misaligned", minimum, maximum, size)
 		}
+		c.recordStack(machine, base.Frame, minimum)
 		if load {
 			var initialized, pointerBytes bool
-			value, initialized, pointerBytes = machine.ReadStack(int(minimum), size)
-			if !initialized {
+			value, initialized, pointerBytes = machine.ReadStackAt(base.Frame, int(minimum), size)
+			if !initialized && (!c.options.Privileged || c.options.Unprivileged || !c.options.Profile.PrivilegedStackReads) {
 				return deny("R004", "stack bytes [%d,%d) are read before they are initialized", minimum, minimum+int64(size))
 			}
 			if pointerBytes {
 				return deny("R012", "a partial stack read exposes bytes of a spilled pointer")
 			}
 		} else {
+			if value.Kind == state.Stack && value.Frame > base.Frame {
+				return deny("R012", "a subprogram cannot store its stack pointer into an older frame")
+			}
 			if _, numeric := value.Number(); !numeric && size != 8 {
 				return deny("R012", "a pointer spill must occupy an aligned eight-byte stack slot")
 			}
-			if !machine.WriteStack(int(minimum), size, value) {
+			if !machine.WriteStackAt(base.Frame, int(minimum), size, value) {
 				return deny("R012", "partial write overlaps a spilled pointer")
 			}
 		}
 	case state.MapValueOrNull:
 		return deny("R005", "R%d may be NULL here; check the map lookup result before dereferencing it", baseReg)
+	case state.MemoryOrNull:
+		return deny("R008", "R%d may be NULL here; check it before dereferencing it", baseReg)
+	case state.Memory:
+		if minimum != maximum || minimum%int64(size) != 0 || minimum < 0 || maximum+int64(size) > int64(base.Size) || (!load && base.ReadOnly) {
+			return deny("R008", "invalid %d-byte access to a %d-byte buffer at offset [%d,%d]", size, base.Size, minimum, maximum)
+		}
+		if load {
+			value = state.MemoryScalar(size)
+		} else if _, numeric := value.Number(); !numeric {
+			return deny("R012", "storing R%d would expose a pointer in a memory buffer", inst.Src)
+		}
 	case state.MapValue:
 		spec := c.maps[base.MapName]
 		if !mapBounds(spec, minimum, maximum, size) ||
@@ -78,12 +93,20 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 			return deny("R012", "storing R%d would expose a pointer in map %q", inst.Src, base.MapName)
 		}
 	case state.Context:
-		var ok bool
-		if load && minimum == maximum {
-			value, ok = progtypes.ContextRead(c.program.Type, minimum, size)
-		}
-		if !ok {
+		if minimum != maximum {
 			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+		}
+		contextValue, access := c.options.Profile.ContextAccess(c.program.Type, minimum, size, !load, c.options.Unprivileged)
+		switch access {
+		case progtypes.Invalid:
+			return deny("R016", "%s context does not allow a %d-byte access at offset %d", c.program.Type, size, minimum)
+		case progtypes.Unmodeled:
+			return unsupported("%s context does not model this access at offset %d with size %d", c.program.Type, minimum, size)
+		}
+		if load {
+			value = contextValue
+		} else if _, numeric := value.Number(); !numeric {
+			return deny("R012", "a context store must use a scalar value")
 		}
 	case state.Packet, state.PacketEnd:
 		if base.Kind != state.Packet || minimum < 0 || maximum+int64(size) > machine.PacketSafe {
@@ -91,6 +114,8 @@ func (c checker) memory(inst asm.Instruction, machine *state.Machine) *failure {
 		}
 		if load {
 			value = state.MemoryScalar(size)
+		} else if c.program.Type == ebpf.CGroupSKB {
+			return deny("R009", "cgroup socket buffer programs cannot write packet bytes directly")
 		} else if _, numeric := value.Number(); !numeric {
 			return deny("R012", "storing R%d would expose a pointer in the packet", inst.Src)
 		}

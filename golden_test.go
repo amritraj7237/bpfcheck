@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,8 @@ import (
 	"github.com/amritraj7237/bpfcheck/internal/fixtures"
 	"github.com/amritraj7237/bpfcheck/loader"
 	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 )
 
@@ -84,11 +87,17 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == "helper_calls" || name == "program_contexts" || name == "kfunc_calls" {
+				checkCollectionGolden(t, collection, name)
+				return
+			}
 			program := collection.Programs[name]
 			if program == nil {
 				t.Fatalf("program %q is missing from %s", name, object)
 			}
-			result := verifier.Check(name, program, collection.Maps, verifier.Options{Trace: true, Unprivileged: true})
+			// Direct subprogram calls require BPF loading privileges on Linux.
+			unprivileged := !slices.ContainsFunc(program.Instructions, func(inst asm.Instruction) bool { return inst.IsFunctionCall() })
+			result := verifier.Check(name, program, collection.Maps, verifier.Options{Trace: true, Unprivileged: unprivileged})
 			var output strings.Builder
 			fmt.Fprint(&output, result.Verdict)
 			if result.Rule != "" {
@@ -109,6 +118,47 @@ func TestGolden(t *testing.T) {
 				t.Fatalf("got:\n%swant:\n%s\nresult: %+v", output.String(), want, result)
 			}
 		})
+	}
+}
+
+func checkCollectionGolden(t *testing.T, collection *ebpf.CollectionSpec, fixture string) {
+	t.Helper()
+	options := verifier.Options{ObjectBTF: collection.Types}
+	if fixture == "kfunc_calls" {
+		path := os.Getenv("BPFCHECK_TARGET_BTF")
+		if path == "" {
+			path = "/sys/kernel/btf/vmlinux"
+		}
+		var err error
+		options.TargetBTF, err = btf.LoadSpec(path)
+		if err != nil {
+			if os.Getenv("BPFCHECK_REQUIRE_CLANG") == "1" {
+				t.Fatal(err)
+			}
+			t.Skipf("target BTF is required for the kfunc fixtures: %v", err)
+		}
+	}
+	var output strings.Builder
+	for _, name := range loader.Names(collection, "") {
+		result := verifier.Check(name, collection.Programs[name], collection.Maps, options)
+		fmt.Fprintf(&output, "%s: %s", name, result.Verdict)
+		if result.Rule != "" {
+			fmt.Fprintf(&output, " %s", result.Rule)
+		}
+		output.WriteByte('\n')
+	}
+	path := filepath.Join("testdata", "golden", fixture+".txt")
+	if *updateGolden {
+		if err := os.WriteFile(path, []byte(output.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expected, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.ReplaceAll(string(expected), "\r\n", "\n"); output.String() != want {
+		t.Fatalf("got:\n%swant:\n%s", output.String(), want)
 	}
 }
 

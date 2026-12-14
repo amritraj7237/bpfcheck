@@ -3,6 +3,7 @@ package verifier
 import (
 	"github.com/amritraj7237/bpfcheck/cfg"
 	"github.com/amritraj7237/bpfcheck/domain"
+	"github.com/amritraj7237/bpfcheck/progtypes"
 	"github.com/amritraj7237/bpfcheck/state"
 	"github.com/cilium/ebpf/asm"
 )
@@ -16,11 +17,38 @@ func (c checker) jump(node cfg.Node, machine state.Machine) ([]work, string, *fa
 		if inst.Dst != 0 || inst.Src != 0 || inst.Offset != 0 || inst.Constant != 0 {
 			return nil, "", deny("R010", "exit uses reserved instruction fields")
 		}
-		if _, numeric := machine.Registers[asm.R0].Number(); !numeric {
+		if machine.Frame() != 0 {
+			value, fault := read(machine, asm.R0)
+			if fault != nil {
+				return nil, "", fault
+			}
+			if value.Kind == state.Stack {
+				return nil, "", deny("R012", "a subprogram cannot return a stack pointer to the caller")
+			}
+			caller, resume := machine.Return(value)
+			return []work{{index: resume, machine: caller}}, "return to caller", nil
+		}
+		if reference := machine.FirstReference(); reference != "" {
+			return nil, "", deny("R015", "exit leaves an unreleased %s reference", reference)
+		}
+		value, numeric := machine.Registers[asm.R0].Number()
+		if !numeric {
 			return nil, "", deny("R011", "R0 must contain a scalar return value at exit")
+		}
+		if node.Function == 0 {
+			if limit, limited := progtypes.ReturnLimit(c.program.Type, c.program.AttachType); limited && (value.SMin < 0 || value.SMax > limit) {
+				return nil, "", deny("R011", "%s requires R0 to be in [0,%d] at exit", c.program.Type, limit)
+			}
 		}
 		return nil, "", nil
 	case asm.Call:
+		if node.CallTarget >= 0 {
+			return c.subprogram(node, machine)
+		}
+		if inst.IsKfuncCall() {
+			fault := callKfunc(c.kfuncs[node.PC], &machine)
+			return []work{{index: node.Next, machine: machine}}, "call " + c.kfuncs[node.PC].name, fault
+		}
 		effect, fault := c.call(inst, &machine)
 		return []work{{index: node.Next, machine: machine}}, effect, fault
 	case asm.Ja:
@@ -126,11 +154,11 @@ func comparePointers(machine *state.Machine, left, right state.Reg, op asm.JumpO
 	}
 	if number, ok := right.Number(); ok && number.UMax == 0 && (op == asm.JEq || op == asm.JNE) {
 		isNull := taken == (op == asm.JEq)
-		if left.Kind == state.MapValueOrNull {
+		if left.Kind == state.MapValueOrNull || left.Kind == state.MemoryOrNull || left.Kind == state.KernelObjectOrNull {
 			machine.RefineNull(left.ID, isNull)
 			return true, nil
 		}
-		if left.Kind == state.MapValue || left.Kind == state.Map {
+		if left.Kind == state.MapValue || left.Kind == state.Map || left.Kind == state.Memory || left.Kind == state.KernelObject {
 			return !isNull, nil
 		}
 	}

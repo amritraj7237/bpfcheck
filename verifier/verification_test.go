@@ -12,7 +12,7 @@ import (
 	"github.com/cilium/ebpf/asm"
 )
 
-func TestGeneratedStraightLineSoundness(t *testing.T) {
+func TestStraightLineSoundness(t *testing.T) {
 	random := rand.New(rand.NewPCG(3, 19))
 	accepted := 0
 	for programIndex := 0; programIndex < 48; programIndex++ {
@@ -42,7 +42,7 @@ func TestGeneratedStraightLineSoundness(t *testing.T) {
 		}
 	}
 	if accepted < 24 || accepted >= 48 {
-		t.Fatalf("expected both safe and unsafe generated programs; accepted %d/48", accepted)
+		t.Fatalf("expected both safe and unsafe test programs; accepted %d/48", accepted)
 	}
 }
 

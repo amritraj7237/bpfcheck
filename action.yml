@@ -12,7 +12,7 @@ inputs:
     default: "true"
 outputs:
   sarif_path:
-    description: Path to the generated SARIF report
+    description: Path to the SARIF report
     value: ${{ steps.scan.outputs.sarif_path }}
 runs:
   using: composite
