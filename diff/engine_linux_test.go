@@ -2,7 +2,6 @@ package diff
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +51,7 @@ func TestKernelAgreement(t *testing.T) {
 			continue
 		}
 		for _, name := range strings.Split(path, string(os.PathListSeparator)) {
-			addObject(t, &report, options, corpus.label, name)
+			addObject(t, &report, options, corpus.label, name, "")
 		}
 	}
 	for _, source := range []string{"synthetic", "golden", "cilium/ebpf", "libbpf-bootstrap"} {
@@ -97,7 +96,7 @@ func TestKernelAgreement(t *testing.T) {
 	}
 }
 
-func addObject(t *testing.T, report *Report, options verifier.Options, source, path string) {
+func addObject(t *testing.T, report *Report, options verifier.Options, source, path, label string) {
 	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil {
@@ -109,29 +108,34 @@ func addObject(t *testing.T, report *Report, options verifier.Options, source, p
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".o") || strings.HasSuffix(entry.Name(), ".elf")) {
-				addObject(t, report, options, source, filepath.Join(path, entry.Name()))
+			if entry.IsDir() || strings.HasSuffix(entry.Name(), ".o") || strings.HasSuffix(entry.Name(), ".elf") {
+				addObject(t, report, options, source, filepath.Join(path, entry.Name()), filepath.ToSlash(filepath.Join(label, entry.Name())))
 			}
 		}
 		return
 	}
+	if label == "" {
+		label = filepath.Base(path)
+	}
 	collection, err := loader.Load(path)
 	if err != nil {
-		report.Add(Observation{Source: source, Name: filepath.Base(path),
+		report.Add(Observation{Source: source, Name: label,
 			Checker:       verifier.Result{Verdict: verifier.Unsupported, Reason: "ELF input: " + err.Error()},
 			KernelVerdict: "UNAVAILABLE", KernelLog: err.Error()})
 		return
 	}
-	for _, name := range loader.Names(collection, "") {
-		program, err := loader.Relocate(collection, collection.Programs[name], nil)
-		if err != nil {
-			report.Add(Observation{Source: source, Name: fmt.Sprintf("%s:%s", filepath.Base(path), name),
-				Checker:       verifier.Result{Verdict: verifier.Unsupported, Reason: err.Error()},
-				KernelVerdict: "UNAVAILABLE", KernelLog: "target BTF not specified"})
-			continue
-		}
+	names := loader.Names(collection, "")
+	if len(names) == 0 {
+		const reason = "ELF contains no BPF program entry points"
+		report.Add(Observation{Source: source, Name: label,
+			Checker: verifier.Result{Verdict: verifier.Unsupported, Reason: reason}, KernelVerdict: "UNAVAILABLE", KernelLog: reason})
+	}
+	for _, name := range names {
+		original := collection.Programs[name]
+		program, err := loader.Relocate(collection, original, options.TargetBTF)
 		options.ObjectBTF = collection.Types
-		report.Add(Compare(Case{Source: source, Name: filepath.Base(path) + ":" + name, Program: program, Maps: collection.Maps}, options))
+		report.Add(Compare(Case{Source: source, Name: label + ":" + name, Program: program,
+			KernelProgram: original, CheckerError: err, Maps: collection.Maps}, options))
 	}
 }
 

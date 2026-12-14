@@ -5,7 +5,7 @@ profile=$1
 image=$2
 work="$PWD/build/vm-$profile"
 root="$work/rootfs"
-mkdir -p "$root"/{bin,dev,proc,sys,fixtures}
+mkdir -p "$root"/{bin,dev,proc,sys,fixtures,upstream}
 
 registry=https://ghcr.io
 repository=cilium/ci-kernels
@@ -29,6 +29,9 @@ test -s "$work/vmlinuz"
 
 cp "$(command -v busybox)" "$root/bin/busybox"
 cp build/fixtures/*.o "$root/fixtures/"
+if [[ -d build/upstream/cilium && -d build/upstream/libbpf ]]; then
+  cp -a build/upstream/{cilium,libbpf} "$root/upstream/"
+fi
 CGO_ENABLED=0 go test -c -o "$root/diff.test" ./diff
 printf '%s\n' "$profile" > "$root/profile"
 
@@ -43,6 +46,10 @@ export BPFCHECK_REAL_KERNEL=1
 export BPFCHECK_REQUIRE_PROFILE=1
 export BPFCHECK_KERNEL_PROFILE=$(/bin/busybox cat /profile)
 export BPFCHECK_GOLDEN_OBJECTS=/fixtures
+if [ -d /upstream/cilium ] && [ -d /upstream/libbpf ]; then
+  export BPFCHECK_CILIUM_OBJECTS=/upstream/cilium
+  export BPFCHECK_LIBBPF_OBJECTS=/upstream/libbpf
+fi
 export BPFCHECK_DIFF_REPORT=/profile-report.json
 /diff.test -test.v
 status=$?

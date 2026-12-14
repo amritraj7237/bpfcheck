@@ -2,6 +2,7 @@
 package verifier
 
 import (
+	"encoding/binary"
 	"fmt"
 	"slices"
 
@@ -121,6 +122,9 @@ func Check(name string, program *ebpf.ProgramSpec, maps map[string]*ebpf.MapSpec
 	}
 	c := checker{program: program, maps: maps, options: options}
 	result := Result{Program: name, Section: program.SectionName, Profile: options.Profile.Version}
+	if program.ByteOrder != nil && program.ByteOrder != binary.LittleEndian {
+		return c.finish(result, unsupported("only little-endian BPF objects are modeled"), nil)
+	}
 	if !progtypes.Supported(program.Type) {
 		return c.finish(result, unsupported("program type %s is outside the modeled contexts", program.Type), nil)
 	}
