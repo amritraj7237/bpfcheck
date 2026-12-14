@@ -1,0 +1,125 @@
+package diff
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/amritraj7237/bpfcheck/loader"
+	"github.com/amritraj7237/bpfcheck/progtypes"
+	"github.com/amritraj7237/bpfcheck/verifier"
+	"github.com/cilium/ebpf/rlimit"
+)
+
+func TestKernelAgreement(t *testing.T) {
+	if os.Geteuid() != 0 || os.Getenv("BPFCHECK_REAL_KERNEL") != "1" {
+		t.Skip("set BPFCHECK_REAL_KERNEL=1 and run as root on a dedicated Linux test host")
+	}
+	if err := rlimit.RemoveMemlock(); err != nil {
+		t.Fatal(err)
+	}
+	release, err := KernelRelease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := progtypes.Kernel(os.Getenv("BPFCHECK_KERNEL_PROFILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("BPFCHECK_REQUIRE_PROFILE") == "1" && !strings.HasPrefix(release, profile.Version+".") {
+		t.Fatalf("requested kernel %s but the guest is running %s", profile.Version, release)
+	}
+	report := Report{Kernel: release, Profile: profile.Version}
+	options := verifier.Options{Profile: profile}
+	for _, fixture := range GeneratedCorpus() {
+		report.Add(Compare(fixture, options))
+	}
+	for _, corpus := range []struct{ label, variable string }{
+		{"golden", "BPFCHECK_GOLDEN_OBJECTS"},
+		{"cilium/ebpf", "BPFCHECK_CILIUM_OBJECTS"},
+		{"libbpf-bootstrap", "BPFCHECK_LIBBPF_OBJECTS"},
+	} {
+		path := os.Getenv(corpus.variable)
+		if path == "" {
+			continue
+		}
+		for _, name := range strings.Split(path, string(os.PathListSeparator)) {
+			addObject(t, &report, options, corpus.label, name)
+		}
+	}
+	for _, source := range []string{"generated", "golden", "cilium/ebpf", "libbpf-bootstrap"} {
+		summary, exists := report.Sources[source]
+		if !exists {
+			continue
+		}
+		t.Logf("%s on %s (profile %s): %d/%d matched, %d total, %.2f%% agreement, %d false accepts, %d false rejects, %d unsupported, %d unavailable",
+			source, release, profile.Version, summary.Matched, summary.Compared, summary.Total, summary.Agreement,
+			summary.FalseAccepts, summary.FalseRejects, summary.Unsupported, summary.Unavailable)
+	}
+	for _, row := range report.Observations {
+		if row.KernelVerdict == "UNAVAILABLE" || (row.Checker.Verdict != verifier.Unsupported && row.Checker.Verdict != row.KernelVerdict) {
+			t.Logf("%s/%s: checker=%s %s (%s), kernel=%s: %s", row.Source, row.Name, row.Checker.Verdict, row.Checker.Rule, row.Checker.Reason, row.KernelVerdict, lastLines(row.KernelLog, 5))
+		}
+	}
+	if path := os.Getenv("BPFCHECK_DIFF_REPORT"); path != "" {
+		data, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	generated := report.Sources["generated"]
+	if generated.Compared < 100 || generated.Agreement < 95 {
+		t.Errorf("Phase 3 requires at least 100 compared generated programs and at least 95%% agreement; got %d at %.2f%%", generated.Compared, generated.Agreement)
+	}
+	if golden, exists := report.Sources["golden"]; exists && (golden.Compared < 30 || golden.Agreement < 90) {
+		t.Errorf("fixture differential target is at least 30 comparisons and 90%% agreement; got %d at %.2f%%", golden.Compared, golden.Agreement)
+	}
+}
+
+func addObject(t *testing.T, report *Report, options verifier.Options, source, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.IsDir() {
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".o") || strings.HasSuffix(entry.Name(), ".elf")) {
+				addObject(t, report, options, source, filepath.Join(path, entry.Name()))
+			}
+		}
+		return
+	}
+	collection, err := loader.Load(path)
+	if err != nil {
+		report.Add(Observation{Source: source, Name: filepath.Base(path),
+			Checker:       verifier.Result{Verdict: verifier.Unsupported, Reason: "ELF input: " + err.Error()},
+			KernelVerdict: "UNAVAILABLE", KernelLog: err.Error()})
+		return
+	}
+	for _, name := range loader.Names(collection, "") {
+		program, err := loader.Relocate(collection, collection.Programs[name], nil)
+		if err != nil {
+			report.Add(Observation{Source: source, Name: fmt.Sprintf("%s:%s", filepath.Base(path), name),
+				Checker:       verifier.Result{Verdict: verifier.Unsupported, Reason: err.Error()},
+				KernelVerdict: "UNAVAILABLE", KernelLog: "target BTF not specified"})
+			continue
+		}
+		report.Add(Compare(Case{Source: source, Name: filepath.Base(path) + ":" + name, Program: program, Maps: collection.Maps}, options))
+	}
+}
+
+func lastLines(text string, count int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Join(lines[max(0, len(lines)-count):], " | ")
+}

@@ -1,0 +1,126 @@
+name: Verify bpfcheck
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BPFCHECK_CLANG: /usr/bin/clang
+  BPFCHECK_OBJDUMP: /usr/bin/llvm-objdump
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - run: sudo apt-get update -q && sudo apt-get install -y clang llvm
+      - name: LLVM, golden fixtures and CO-RE
+        env:
+          BPFCHECK_REQUIRE_CLANG: "1"
+          BPFCHECK_TARGET_BTF: /sys/kernel/btf/vmlinux
+        run: go test -v . -run '^Test(DisassemblyLLVM|Golden|CORE)$'
+      - name: Vet and race tests
+        run: go vet ./... && go test -race ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+      - name: Fuzz instructions
+        run: go test ./verifier -run '^$' -fuzz '^FuzzInstructions$' -fuzztime=15s -parallel=2
+      - name: Benchmark instruction counts
+        run: go test ./verifier -run '^$' -bench '^BenchmarkInstructions$' -benchtime=150ms
+
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - run: sudo apt-get update -q && sudo apt-get install -y clang libbpf-dev
+      - name: Build local and upstream corpora
+        run: |
+          bash scripts/compile-fixtures.sh
+          bash scripts/upstream-fixtures.sh
+          go test -c -o build/diff.test ./diff
+      - name: Compare against the host Linux verifier
+        run: |
+          sudo env BPFCHECK_REAL_KERNEL=1 \
+            BPFCHECK_GOLDEN_OBJECTS="$PWD/build/fixtures" \
+            BPFCHECK_CILIUM_OBJECTS="$PWD/build/upstream/cilium" \
+            BPFCHECK_LIBBPF_OBJECTS="$PWD/build/upstream/libbpf" \
+            BPFCHECK_DIFF_REPORT="$PWD/build/host-differential.json" \
+            "$PWD/build/diff.test" -test.v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-differential
+          path: build/host-differential.json
+
+  profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { profile: "5.15", image: "5.15.221" }
+          - { profile: "6.1", image: "6.1.194" }
+          - { profile: "6.8", image: "6.8.10" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+      - run: sudo apt-get update -q && sudo apt-get install -y qemu-system-x86 clang
+      - name: Boot the requested kernel and verify the profile
+        env:
+          PROFILE: ${{ matrix.profile }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          bash scripts/compile-fixtures.sh
+          go test -c -o build/diff.test ./diff
+          go run github.com/go-vimto/vimto@v0.5.0 -kernel "ghcr.io/cilium/ci-kernels:$IMAGE" -- \
+            env BPFCHECK_REAL_KERNEL=1 BPFCHECK_KERNEL_PROFILE="$PROFILE" \
+              BPFCHECK_REQUIRE_PROFILE=1 BPFCHECK_GOLDEN_OBJECTS="$PWD/build/fixtures" \
+              BPFCHECK_DIFF_REPORT="$PWD/build/profile-$PROFILE.json" "$PWD/build/diff.test" -test.v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-${{ matrix.profile }}
+          path: build/profile-${{ matrix.profile }}.json
+
+  sarif:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y clang
+      - run: |
+          mkdir -p build
+          "$BPFCHECK_CLANG" -O2 -g -target bpf -c testdata/c/bad_r005.c -o build/example.o
+      - id: scan
+        uses: ./
+        with:
+          object: build/example.o
+          fail-on-rejection: "false"
+      - name: Verify the diagnostic and its source location
+        run: jq -e '.runs[0].results[0] | .ruleId == "R005" and .locations[0].physicalLocation.region.startLine > 0' bpfcheck.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bpfcheck-sarif
+          path: bpfcheck.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: vars.BPFCHECK_UPLOAD_SARIF == 'true'
+        with:
+          sarif_file: ${{ steps.scan.outputs.sarif_path }}

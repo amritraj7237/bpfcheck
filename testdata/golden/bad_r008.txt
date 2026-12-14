@@ -1,0 +1,2 @@
+REJECT R008
+Add cannot combine stack and stack

@@ -1,0 +1,2 @@
+REJECT R012
+a partial stack read exposes bytes of a spilled pointer

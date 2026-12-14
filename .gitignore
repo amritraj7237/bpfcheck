@@ -1,2 +1,4 @@
 /bpfcheck
 /bpfcheck.exe
+/build/
+/bpfcheck.sarif

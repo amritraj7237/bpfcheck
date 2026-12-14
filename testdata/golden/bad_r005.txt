@@ -1,0 +1,2 @@
+REJECT R005
+R0 may be NULL here; check the map lookup result before dereferencing it

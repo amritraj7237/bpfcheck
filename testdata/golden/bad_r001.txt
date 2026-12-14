@@ -1,0 +1,2 @@
+REJECT R001
+R2 is read before it is initialized
